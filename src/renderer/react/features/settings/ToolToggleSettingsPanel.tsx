@@ -25,6 +25,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { siGit, type SimpleIcon } from "simple-icons";
+import { groupByToolGroup } from "../../../../shared/tool-groups";
 import { useTranslation } from "../../i18n";
 import "./ToolToggleSettingsPanel.css";
 
@@ -287,6 +288,34 @@ export function ToolToggleSettingsPanel() {
     });
   }, [tools, filter, orderSnapshot]);
 
+  // 分组视图（#98 顺手项）：组序固定（shared 规则序），组内保持 visibleTools 的快照顺序。
+  // IKJUG8 的快照在切换开关时不重算，因此批量开关时其他条目位置不动，只有状态点变化。
+  const groupedTools = useMemo(
+    () => groupByToolGroup(visibleTools),
+    [visibleTools],
+  );
+
+  // 折叠状态：localStorage 持久化（跨会话记忆用户偏好）。
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
+    try {
+      const raw = window.localStorage.getItem("toolPanel.collapsedGroups");
+      return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+    } catch {
+      return new Set<string>();
+    }
+  });
+  const toggleGroupCollapsed = useCallback((key: string) => {
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        window.localStorage.setItem("toolPanel.collapsedGroups", JSON.stringify([...next]));
+      } catch { /* 隐私模式等 localStorage 不可用：仅会话内生效 */ }
+      return next;
+    });
+  }, []);
+
   return (
     <>
       <h1>{t("settingsPage.toolToggle.title")}</h1>
@@ -339,33 +368,54 @@ export function ToolToggleSettingsPanel() {
         {loading ? (
           <div className="tool-panel__loading">{t("common.loading")}</div>
         ) : (
-          <div className="tool-panel__grid">
-            {visibleTools.map((tool) => {
-              const isOn = isToolOnInMode(tool, tab, overrides);
+          <>
+            {groupedTools.map((section) => {
+              const collapsed = collapsedGroups.has(section.key);
               return (
-                <div key={tool.id} className={"tool-card" + (isOn ? "" : " is-off")}>
-                  <ToolIcon toolId={tool.id} />
-                  <div className="tool-card__body">
-                    <div className="tool-card__name">
-                      {tool.name}
-                      {!tool.enabled && <span className="tool-card__badge">{t("toolPanel.disabledBadge")}</span>}
-                    </div>
-                    <div className="tool-card__desc">{tool.description.split("\n")[0] || t("toolPanel.noDescription")}</div>
-                  </div>
+                <div key={section.key} className="tool-panel__group">
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={isOn}
-                    className={"tool-card__pill" + (isOn ? " is-on" : "")}
-                    onClick={() => toggleMode(tool.id, tab, !isOn)}
+                    className="tool-panel__group-head"
+                    aria-expanded={!collapsed}
+                    onClick={() => toggleGroupCollapsed(section.key)}
                   >
-                    <span className="tool-card__pill-knob" />
+                    <span className={"tool-panel__group-chevron" + (collapsed ? " is-collapsed" : "")}>▸</span>
+                    <strong>{t(`toolPanel.group.${section.key}`)}</strong>
+                    <span className="tool-panel__group-count">{section.tools.length}</span>
                   </button>
+                  {!collapsed && (
+                    <div className="tool-panel__grid">
+                      {section.tools.map((tool) => {
+                        const isOn = isToolOnInMode(tool, tab, overrides);
+                        return (
+                          <div key={tool.id} className={"tool-card" + (isOn ? "" : " is-off")}>
+                            <ToolIcon toolId={tool.id} />
+                            <div className="tool-card__body">
+                              <div className="tool-card__name">
+                                {tool.name}
+                                {!tool.enabled && <span className="tool-card__badge">{t("toolPanel.disabledBadge")}</span>}
+                              </div>
+                              <div className="tool-card__desc">{tool.description.split("\n")[0] || t("toolPanel.noDescription")}</div>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={isOn}
+                              className={"tool-card__pill" + (isOn ? " is-on" : "")}
+                              onClick={() => toggleMode(tool.id, tab, !isOn)}
+                            >
+                              <span className="tool-card__pill-knob" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}
-            {visibleTools.length === 0 && <div className="tool-panel__empty">{t("toolPanel.noMatch")}</div>}
-          </div>
+            {groupedTools.length === 0 && <div className="tool-panel__empty">{t("toolPanel.noMatch")}</div>}
+          </>
         )}
       </Card>
     </>
