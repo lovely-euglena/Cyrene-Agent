@@ -11,6 +11,7 @@ import { describe, expect, test } from "vitest";
 import { OpenAICompatAdapter } from "./openai-adapter";
 import { AnthropicAdapter } from "./anthropic-adapter";
 import { ResponsesAdapter } from "./responses-adapter";
+import { getCapabilityOrOpenAI } from "./capabilities";
 import type { ProviderCapability, VendorConfig } from "./types";
 import type { ReasoningPreference } from "../../../shared/reasoning";
 import type { ManualReasoningConfig } from "../../../shared/manual-reasoning";
@@ -44,6 +45,20 @@ const claudeCap: ProviderCapability = {
   disabled: true,
 };
 
+const geminiCap: ProviderCapability = {
+  id: "gemini",
+  displayName: "Gemini（Google）",
+  transport: "openai",
+  baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+  authStyle: "bearer",
+  defaultModel: "gemini-3.8-flash",
+  supportsTools: true,
+  supportsThinking: true,
+  thinkingField: "reasoning_content",
+  cacheStrategy: "auto",
+  testStrategy: "text",
+};
+
 const mimoCap: ProviderCapability = {
   id: "mimo",
   displayName: "MiMo（小米）",
@@ -58,6 +73,20 @@ const mimoCap: ProviderCapability = {
   testStrategy: "text",
   visionBaseUrl: "https://api.xiaomimimo.com/v1",
 };
+
+test("豆包托管 glm-5.3 的实际请求保留强制思考与 high 档位", () => {
+  const cap = getCapabilityOrOpenAI("豆包（火山方舟）");
+  const adapter = new OpenAICompatAdapter("doubao", cap);
+  const model = "glm-5.3";
+  const http = adapter.buildRequest(
+    { model, messages: [{ role: "user", content: "hi" }] },
+    cfgOf(cap, { model, reasoning: { mode: "off" } }),
+  );
+  const body = JSON.parse(http.body);
+  expect(body.thinking).toEqual({ type: "enabled" });
+  expect(body.reasoning_effort).toBe("high");
+  expect(body.enable_thinking).toBeUndefined();
+});
 
 function cfgOf(
   cap: ProviderCapability,
@@ -132,6 +161,50 @@ describe("G1 OpenAI chatgpt + reasoning 透传", () => {
     );
     const body = JSON.parse(http.body) as Record<string, unknown>;
     expect(body.reasoning_effort).toBe("medium");
+  });
+
+  // 官方：Terra 支持 none；Sol 只列 low/medium/high/xhigh/max，不支持 none。
+  test("gpt-6.1-terra + off → reasoning_effort=none", () => {
+    const http = adapter.buildRequest(
+      { model: "gpt-6.1-terra", messages: [{ role: "user", content: "hi" }] },
+      cfgOf(chatgptCap, { model: "gpt-6.1-terra", reasoning: { mode: "off" } }),
+    );
+    expect(JSON.parse(http.body).reasoning_effort).toBe("none");
+  });
+
+  test("gpt-6.1-terra 经 Responses + {mode:'on', effort:'xhigh'} → reasoning.effort=xhigh", () => {
+    const responses = new ResponsesAdapter("chatgpt", chatgptCap);
+    const http = responses.buildRequest(
+      { model: "gpt-6.1-terra", messages: [{ role: "user", content: "hi" }] },
+      cfgOf(chatgptCap, { model: "gpt-6.1-terra", reasoning: { mode: "on", effort: "xhigh" } }),
+    );
+    expect(JSON.parse(http.body).reasoning).toEqual({ effort: "xhigh" });
+  });
+
+  test("gpt-6.1-sol + off → 不发送 none，回到默认 medium", () => {
+    const http = adapter.buildRequest(
+      { model: "gpt-6.1-sol", messages: [{ role: "user", content: "hi" }] },
+      cfgOf(chatgptCap, { model: "gpt-6.1-sol", reasoning: { mode: "off" } }),
+    );
+    expect(JSON.parse(http.body).reasoning_effort).toBe("medium");
+  });
+
+  // 官方推理指南：GPT-6.2 Astra / Sol 收到 effort=none 会拒绝请求。
+  test.each(["gpt-6.2-astra", "gpt-6.2-sol"])("%s + off → 不发送 none，回到默认 medium", (model) => {
+    const http = adapter.buildRequest(
+      { model, messages: [{ role: "user", content: "hi" }] },
+      cfgOf(chatgptCap, { model, reasoning: { mode: "off" } }),
+    );
+    expect(JSON.parse(http.body).reasoning_effort).toBe("medium");
+  });
+
+  test("gpt-6.2-sol 经 Responses + pro mode → reasoning:{effort, mode:'pro'}", () => {
+    const responses = new ResponsesAdapter("chatgpt", chatgptCap);
+    const http = responses.buildRequest(
+      { model: "gpt-6.2-sol", messages: [{ role: "user", content: "hi" }] },
+      cfgOf(chatgptCap, { model: "gpt-6.2-sol", reasoning: { mode: "on", effort: "high", proMode: true } }),
+    );
+    expect(JSON.parse(http.body).reasoning).toEqual({ effort: "high", mode: "pro" });
   });
 
   test("gpt-4o + reasoning=auto → body 中无 reasoning_effort（非推理模型）", () => {
@@ -290,6 +363,35 @@ describe("G4 cfg.reasoning 改动 → JSON body 改动（契约：adapter 必须
     expect((bodyOn.thinking as Record<string, unknown>).type).toBe("adaptive");
     // off 发 disabled
     expect((bodyOff.thinking as Record<string, unknown>).type).toBe("disabled");
+  });
+
+  test("MiniMax-M3.1-Flash 思考不可关闭：off 也不发 disabled，档位按选择发送", () => {
+    const miniMaxCap: ProviderCapability = {
+      id: "minimax",
+      displayName: "MiniMax（稀宇科技）",
+      transport: "anthropic",
+      baseUrl: "https://api.minimaxi.com/anthropic",
+      authStyle: "x-api-key",
+      defaultModel: "MiniMax-M3",
+      supportsTools: true,
+      supportsThinking: true,
+      thinkingField: "thinking",
+      cacheStrategy: "cache_control",
+      testStrategy: "text",
+      visionBaseUrl: "https://api.minimaxi.com/v1",
+    };
+    const adapter = new AnthropicAdapter("minimax", miniMaxCap);
+    const model = "MiniMax-M3.1-Flash";
+    // 官方：发送 thinking disabled 或 effort none 返回 400
+    const bodyOf = (reasoning: ReasoningPreference) => JSON.parse(adapter.buildRequest(
+      { model, messages: [{ role: "user" as const, content: "hi" }], maxTokens: 100 },
+      cfgOf(miniMaxCap, { model, reasoning }),
+    ).body) as Record<string, unknown>;
+
+    const bodyOff = bodyOf({ mode: "off" });
+    expect((bodyOff.thinking as Record<string, unknown> | undefined)?.type).not.toBe("disabled");
+    expect(JSON.stringify(bodyOff)).not.toContain("\"none\"");
+    expect(JSON.stringify(bodyOf({ mode: "on", effort: "xhigh" }))).toContain("\"xhigh\"");
   });
 
   test("DeepSeek v4 toggle + on vs off → body.thinking.type 不同", () => {
