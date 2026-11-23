@@ -69,6 +69,8 @@ describe("resolveReasoningCapability — 行为基准", () => {
   test("邻近反例：claude-haiku-4-5 不命中 Haiku 5.5 规则，仍落兜底", () => {
     // Haiku 4.5 只支持 budget_tokens 式思考，套用自适应规则会发出它不接受的请求
     expect(resolveReasoningCapability("claude", "claude-haiku-4-5")).toBe(UNKNOWN_REASONING_CAPABILITY);
+  });
+
   test("qwen + qwen4-max → reasoning_effort 三档 low/high/xhigh，默认 high，可关闭", () => {
     const cap = resolveReasoningCapability("qwen", "qwen4-max");
     expect(cap.control).toBe("toggle-effort");
