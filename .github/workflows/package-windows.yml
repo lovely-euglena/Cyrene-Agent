@@ -18,8 +18,9 @@ permissions:
 
 jobs:
   package:
-    # 守卫：只在镜像主仓执行——tag 经 push mirror 同步会触发本工作流，
-    # 其他 fork/上游仓库无构建依赖（mingit/mpv prepare、secrets），不空跑
+    # 守卫：只在镜像主仓执行——本工作流由 v* tag（push mirror 同步）或手动
+    # dispatch 触发；其他 fork/上游仓库无构建依赖（mingit/mpv prepare、secrets），
+    # 不空跑。当前发布 tag 以 Cyrene-v*/plugin-sdk-* 为主，v* 规则为后续版本标签预留。
     if: github.repository == 'lovely-euglena/Cyrene-Agent'
     runs-on: windows-latest
     env:
