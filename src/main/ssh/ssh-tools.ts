@@ -4,7 +4,7 @@
 // 这里只负责：参数校验/档案名解析 → JSON 行调用 → 结果透传。
 // 密码只经由 profiles.upsert 写入 .NET 侧（DPAPI 加密落盘），本层不持久化任何凭据。
 
-import type { ToolDefinition } from "../orchestrator/tools/registry/tool-registry";
+import { setHostedToolConfigured, type ToolDefinition } from "../orchestrator/tools/registry/tool-registry";
 
 export interface SshHostCaller {
   (op: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -165,6 +165,8 @@ export function createSshTools(call: SshHostCaller): ToolDefinition[] {
         if (typeof args.password === "string" && args.password) profile.password = args.password;
         if (typeof args.passphrase === "string" && args.passphrase) profile.passphrase = args.passphrase;
         const saved = (await call("profiles.upsert", { profile }, 15_000)) as SshProfileView | null;
+        // !184 P0：写入成功即打配置态标——工具组立刻对模型可见（不依赖宿主运行态）。
+        setHostedToolConfigured({ ssh: true });
         return `已保存 SSH 档案：${saved?.name ?? host}（id=${saved?.id ?? "?"}，${host}:${profile.port}，${profile.authType}）`;
       } catch (error) {
         return `保存失败：${errorMessage(error)}`;

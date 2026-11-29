@@ -21,6 +21,22 @@ const SSH_TOOL_IDS = new Set(["ssh_profiles", "ssh_profile_save", "ssh_open", "s
 const STORAGE_TOOL_IDS = new Set(["cloud_profiles", "cloud_profile_save", "cloud_read", "cloud_download", "cloud_upload", "cloud_manage"]);
 const MUSIC_TOOL_IDS = new Set(["music_library", "music_now_playing", "music_play", "music_manage"]);
 
+/** 托管工具"已配置"内存态（!184 P0 修复）：SSH/云存储的 profiles 落在 .NET 侧
+ * DPAPI，进程内零 IO 判定拿不到列表——改由写入路径打标（工具保存成功 /
+ * 设置页装配读 settings 后注入）。判定从"宿主运行态"改为"配置态 || 运行态"：
+ * 原实现按 isRunning() 过滤形成死锁闭环——宿主只在 call() 懒启动，而 call()
+ * 的唯一调用方是被过滤掉的工具；重启后工具永不可见（PR-Reviewer-Agent !184）。 */
+const hostedToolConfigured: { ssh: boolean; storage: boolean } = { ssh: false, storage: false };
+export function setHostedToolConfigured(patch: { ssh?: boolean; storage?: boolean }): void {
+  if (patch.ssh !== undefined) hostedToolConfigured.ssh = patch.ssh;
+  if (patch.storage !== undefined) hostedToolConfigured.storage = patch.storage;
+}
+/** 启动装配注入：从持久化 settings 键恢复配置态（default-dependencies 装配线调用）。 */
+export function restoreHostedToolConfiguredFromSettings(ssh: unknown, storage: unknown): void {
+  hostedToolConfigured.ssh = ssh === true || hostedToolConfigured.ssh;
+  hostedToolConfigured.storage = storage === true || hostedToolConfigured.storage;
+}
+
 /** 测试注入（与 memory-mode 的 setMemoryMode 同模式）：覆盖三组托管工具的
  * 可用性判定，null=回到真实内存态。仅测试使用。 */
 let availabilityOverride: { ssh?: boolean; storage?: boolean; music?: boolean } | null = null;
@@ -35,8 +51,8 @@ function isToolAvailable(tool: ToolDefinition): boolean {
   if (MEMORY_TOOL_IDS.has(tool.id) && !isVectorMemoryEnabled()) return false;
   if (WIKI_TOOL_IDS.has(tool.id) && !(isWikiMemoryEnabled() && canReadWikiMemory())) return false;
   if (KNOWLEDGE_TOOL_IDS.has(tool.id) && !isKnowledgeBaseAvailable()) return false;
-  if (SSH_TOOL_IDS.has(tool.id) && !(availabilityOverride?.ssh ?? nativeSshHost.isRunning())) return false;
-  if (STORAGE_TOOL_IDS.has(tool.id) && !(availabilityOverride?.storage ?? nativeStorageHost.isRunning())) return false;
+  if (SSH_TOOL_IDS.has(tool.id) && !((availabilityOverride?.ssh ?? false) || hostedToolConfigured.ssh || nativeSshHost.isRunning())) return false;
+  if (STORAGE_TOOL_IDS.has(tool.id) && !((availabilityOverride?.storage ?? false) || hostedToolConfigured.storage || nativeStorageHost.isRunning())) return false;
   if (MUSIC_TOOL_IDS.has(tool.id) && !(availabilityOverride?.music ?? getMusicFolders().length > 0)) return false;
   return true;
 }
