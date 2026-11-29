@@ -169,7 +169,7 @@ export interface GeneralSettings extends ChatAppearanceSettings {
   /** 📁 文件系统 MCP（官方 server-filesystem，允许目录为下载文件夹）是否启用。默认 false。 */
   filesystemMcpEnabled: boolean;
   // 联网搜索：选哪个搜索源 + 对应 key（!186：deepseek/zhipu 类型声明补齐——实现已写）
-  searchEngine: "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek";
+  searchEngine: "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek" | "zhipu";
   searchBochaKey: string;
   searchTavilyKey: string;
   searchMinimaxKey: string;
