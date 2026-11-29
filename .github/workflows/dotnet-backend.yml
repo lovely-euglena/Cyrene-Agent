@@ -1,110 +1,211 @@
-# CI：服务器侧 .NET 10 SDK 编译 + 双平台基线 + Linux 协议套件
+# CI：服务器侧 .NET 10 编译 + 双平台验证
 # 沿革：B7 时期建（Gitee Go 兼容 GitHub Actions 语法）；主阵地迁 Gitea 后由
 # GitHub 镜像（lovely-euglena/Cyrene-Agent，Gitea push mirror 自动同步）承接。
-# runner 策略：public 仓库 Actions 免费——Linux 跑协议/契约/e2e 全链，Windows
-# 跑 WPF/WinForms 原生编译（EnableWindowsTargeting 只能"能编"，真平台才算数）。
+#
+# 平台策略（issue #263）：.NET 全链主构建放 windows-latest——协议/渠道/Edge e2e
+# 需要 Windows API 原生语义；ubuntu 保留跨平台价值：cyrene-core 洁净断言 +
+# smoke-host 跨平台编译 + 契约 linux 侧 + TS/PWA/node 侧。
 name: dotnet-backend
 
 on:
   push:
     branches: [main]
-    paths: ['dotnet/**', 'src/main/dotnet-backend/**', 'src/main/orchestrator/tools/**', 'src/main/sync/**', 'src/main/channels/**', 'src/main/proactive/**', 'src/pwa/**', 'fixtures/**', 'scripts/dual-track-diff.ts', 'scripts/dotnet-*.py', 'scripts/channel-*.py', 'scripts/pwa-e2e-test.mjs', 'scripts/check-cyrene-core-clean.py', '.github/workflows/dotnet-backend.yml']
+    paths:
+      - 'dotnet/**'
+      - 'src/main/dotnet-backend/**'
+      - 'src/main/orchestrator/tools/**'
+      - 'src/main/sync/**'
+      - 'src/main/channels/**'
+      - 'src/main/proactive/**'
+      - 'src/pwa/**'
+      - 'fixtures/**'
+      - 'scripts/dual-track-diff.ts'
+      - 'scripts/dotnet-*.py'
+      - 'scripts/channel-*.py'
+      - 'scripts/pwa-e2e-test.mjs'
+      - 'scripts/check-cyrene-core-clean.py'
+      - '.github/workflows/dotnet-backend.yml'
   pull_request:
-    paths: ['dotnet/**', 'src/main/orchestrator/tools/**', 'src/main/sync/**', 'src/main/channels/**', 'src/main/proactive/**', 'src/pwa/**', 'fixtures/**', 'scripts/dual-track-diff.ts', 'scripts/dotnet-*.py', 'scripts/channel-*.py', 'scripts/pwa-e2e-test.mjs', 'scripts/check-cyrene-core-clean.py', '.github/workflows/dotnet-backend.yml']
-  # 手动入口：PR 分支经镜像同步后，在 Actions 页选分支 dispatch 验证（镜像仓无人发 PR，pull_request 仅保留语义）
+    paths:
+      - 'dotnet/**'
+      - 'src/main/dotnet-backend/**'
+      - 'src/main/orchestrator/tools/**'
+      - 'src/main/sync/**'
+      - 'src/main/channels/**'
+      - 'src/main/proactive/**'
+      - 'src/pwa/**'
+      - 'fixtures/**'
+      - 'scripts/dual-track-diff.ts'
+      - 'scripts/dotnet-*.py'
+      - 'scripts/channel-*.py'
+      - 'scripts/pwa-e2e-test.mjs'
+      - 'scripts/check-cyrene-core-clean.py'
+      - '.github/workflows/dotnet-backend.yml'
+  # 手动入口：GitHub 只在默认分支注册 workflow_dispatch——合入 main 后，可在
+  # Actions 页选择任意分支（含 PR 分支）dispatch；本 PR 合入前按钮不会出现。
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
-# 守卫：只在镜像主仓执行——上游吸收带下来的 workflow、他人 fork 均不空跑
 env:
-  CI_GUARD_REPO: lovely-euglena/Cyrene-Agent
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  PYTHONUTF8: 1
+  PYTHONIOENCODING: utf-8
 
 jobs:
-  # ── Linux：编译 + 洁净断言 + 协议/契约/e2e 全链（B7 原套件，原样保留） ──
-  build-linux:
-    runs-on: ubuntu-latest
+  # ── Windows：.NET 全链主构建（issue #263 win 容器决策） ──
+  build-windows:
+    runs-on: windows-latest
+    # 守卫：只在镜像主仓执行——上游吸收带下来的 workflow、他人 fork 均不空跑。
+    # job 级 if 读不到 env，仓库名与 package-windows.yml 的守卫需保持同步。
     if: github.repository == 'lovely-euglena/Cyrene-Agent'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+
+      # 先建日志目录：后续失败步骤用 tee 落盘，上传步骤才能拿到真实失败输出
+      - name: 准备诊断目录
+        shell: bash
+        run: mkdir -p artifacts/ci-logs
+
       - name: Build cyrene-core（跨平台核心）
         run: dotnet build dotnet/cyrene-core -c Release
-        env:
-          DOTNET_CLI_TELEMETRY_OPTOUT: 1
       - name: cyrene-core 洁净断言（无 net10.0-windows / WPF / WinForms）
-        run: python3 scripts/check-cyrene-core-clean.py
+        run: python scripts/check-cyrene-core-clean.py
+      - name: Build cyrene-native（WPF/WinForms 原生平台）
+        run: dotnet build dotnet/native-windows -c Release
       - name: Build CyreneVoice（net10.0 跨平台）
         run: dotnet build dotnet/voice/CyreneVoice -c Release
-      - name: Build smoke-host + Linux 协议套件（冒烟/边缘/矩阵/循环）
+      - name: Build smoke-host
+        run: dotnet build dotnet/smoke-host -c Release
+
+      - name: 协议套件（冒烟/边缘/矩阵/循环——Windows 语义实测）
+        shell: bash
+        # 脚本名 dotnet-smoke-linux.py 是历史命名，实际已迁到 Windows 原生语义运行
+        run: |
+          python scripts/dotnet-smoke-linux.py 2>&1 | tee artifacts/ci-logs/dotnet-smoke.log
+          python scripts/dotnet-edge-test.py 2>&1 | tee artifacts/ci-logs/dotnet-edge.log
+          python scripts/dotnet-tools-matrix.py 2>&1 | tee artifacts/ci-logs/dotnet-tools-matrix.log
+          python scripts/dotnet-agent-loop-test.py 2>&1 | tee artifacts/ci-logs/dotnet-agent-loop.log
+
+      - name: sync-protocol v0/v0.1 + channels 契约（C# 读取器/物化器跑共享 fixtures）
+        shell: bash
+        run: |
+          dotnet dotnet/smoke-host/bin/Release/net10.0/cyrene-smoke.dll --selftest sync-protocol fixtures/sync-protocol/cases 2>&1 | tee artifacts/ci-logs/sync-protocol.log
+          dotnet dotnet/smoke-host/bin/Release/net10.0/cyrene-smoke.dll --selftest sync-materialize fixtures/sync-protocol/materialize-cases 2>&1 | tee artifacts/ci-logs/sync-materialize.log
+          dotnet dotnet/smoke-host/bin/Release/net10.0/cyrene-smoke.dll --selftest channel-contract fixtures/channels 2>&1 | tee artifacts/ci-logs/channel-contract.log
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          # 仓库根是 pnpm（pnpm-lock.yaml）；npm 锁在 src/pwa，缓存 key 指到这里，
+          # 避免 setup-node 在根目录找不到 package-lock.json 直接硬失败。
+          cache: npm
+          cache-dependency-path: src/pwa/package-lock.json
+
+      - name: PWA 构建（Vite；产物写入 cloud-server wwwroot）
+        shell: bash
+        run: |
+          cd src/pwa
+          npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com 2>&1 | tee ../../artifacts/ci-logs/pwa-build.log
+          npm run build 2>&1 | tee -a ../../artifacts/ci-logs/pwa-build.log
+
+      - name: cloud-server 发布（裸跑产物）+ 同步收敛冒烟（并发 push/fetch）
+        shell: bash
+        run: |
+          dotnet publish dotnet/cloud-server -c Release -o artifacts/cyrene-cloud 2>&1 | tee artifacts/ci-logs/cloud-publish.log
+          python scripts/dotnet-cloud-sync-test.py artifacts/cyrene-cloud/cyrene-cloud-server.dll 2>&1 | tee artifacts/ci-logs/cloud-sync.log
+
+      - name: 渠道套件：C# 五套自测 + mock e2e 冒烟（iLink/飞书 webhook/QQ 网关/归属）
+        shell: bash
+        run: |
+          dotnet artifacts/cyrene-cloud/cyrene-cloud-server.dll channel-selftest all 2>&1 | tee artifacts/ci-logs/channel-selftest.log
+          python scripts/channel-smoke-test.py artifacts/cyrene-cloud/cyrene-cloud-server.dll 2>&1 | tee artifacts/ci-logs/channel-smoke.log
+
+      - name: PWA 端到端冒烟（Edge 通道：配对 / 查看 / 续聊 / 离线缓存）
+        shell: bash
+        run: |
+          # 根依赖由 pnpm-lock.yaml 管理（根目录无 npm 锁）；CI 用 npm 仅为给 node
+          # 准备 node_modules/playwright，npm ci 失败时回退 npm install。
+          # windows runner 自带 Edge，脚本默认走 msedge 通道，无需 playwright install。
+          npm ci --registry=https://registry.npmmirror.com || npm install --registry=https://registry.npmmirror.com
+          node scripts/pwa-e2e-test.mjs artifacts/cyrene-cloud/cyrene-cloud-server.dll 2>&1 | tee artifacts/ci-logs/pwa-e2e.log
+
+      # 失败时留存真实输出：tee 日志覆盖早期冒烟挂点，cloud 产物仅在发布后存在；
+      # if-no-files-found: ignore 避免再次出现误导性的 "no files found" 警告
+      - name: 留存失败诊断（构建日志 + cloud-server 产物）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-ci-diagnostics-windows
+          path: |
+            artifacts/ci-logs
+            artifacts/cyrene-cloud
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ── Linux：跨平台编译验证 + TS/PWA/node 侧 ──
+  build-linux:
+    runs-on: ubuntu-latest
+    # 守卫：只在镜像主仓执行——上游吸收带下来的 workflow、他人 fork 均不空跑。
+    # job 级 if 读不到 env，仓库名与 package-windows.yml 的守卫需保持同步。
+    if: github.repository == 'lovely-euglena/Cyrene-Agent'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: 准备诊断目录
+        run: mkdir -p artifacts/ci-logs
+
+      - name: Build cyrene-core（linux 编译验证纯托管洁净性）
+        run: dotnet build dotnet/cyrene-core -c Release
+      - name: cyrene-core 洁净断言（无 net10.0-windows / WPF / WinForms）
+        run: python3 scripts/check-cyrene-core-clean.py
+      - name: Build smoke-host（跨平台编译验证）
         run: |
           sudo apt-get update && sudo apt-get install -y libfontconfig1
           dotnet build dotnet/smoke-host -c Release
-          python3 scripts/dotnet-smoke-linux.py
-          python3 scripts/dotnet-edge-test.py
-          python3 scripts/dotnet-tools-matrix.py
-          python3 scripts/dotnet-agent-loop-test.py
-      - name: sync-protocol v0/v0.1 + channels 契约（C# 读取器/物化器跑共享 fixtures）
+
+      - name: sync-protocol v0/v0.1 + channels 契约（linux 侧实测跨平台语义）
         run: |
-          dotnet dotnet/smoke-host/bin/Release/net10.0/cyrene-smoke.dll --selftest sync-protocol fixtures/sync-protocol/cases
-          dotnet dotnet/smoke-host/bin/Release/net10.0/cyrene-smoke.dll --selftest sync-materialize fixtures/sync-protocol/materialize-cases
-          dotnet dotnet/smoke-host/bin/Release/net10.0/cyrene-smoke.dll --selftest channel-contract fixtures/channels
+          dotnet dotnet/smoke-host/bin/Release/net10.0/cyrene-smoke.dll --selftest sync-protocol fixtures/sync-protocol/cases 2>&1 | tee artifacts/ci-logs/sync-protocol.log
+          dotnet dotnet/smoke-host/bin/Release/net10.0/cyrene-smoke.dll --selftest sync-materialize fixtures/sync-protocol/materialize-cases 2>&1 | tee artifacts/ci-logs/sync-materialize.log
+          dotnet dotnet/smoke-host/bin/Release/net10.0/cyrene-smoke.dll --selftest channel-contract fixtures/channels 2>&1 | tee artifacts/ci-logs/channel-contract.log
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: src/pwa/package-lock.json
+
       - name: PWA 构建（Vite；Node 仅构建期，产物进 cloud-server wwwroot）
         run: |
           cd src/pwa
-          npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com
-          npm run build
-      - name: cloud-server 发布（裸跑产物）+ 同步收敛冒烟（并发 push/fetch）
-        run: |
-          dotnet publish dotnet/cloud-server -c Release -o artifacts/cyrene-cloud
-          python3 scripts/dotnet-cloud-sync-test.py artifacts/cyrene-cloud/cyrene-cloud-server.dll
-      - name: 渠道套件：C# 五套自测 + mock e2e 冒烟（iLink/飞书 webhook/QQ 网关/归属）
-        run: |
-          dotnet artifacts/cyrene-cloud/cyrene-cloud-server.dll channel-selftest all
-          python3 scripts/channel-smoke-test.py artifacts/cyrene-cloud/cyrene-cloud-server.dll
+          npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com 2>&1 | tee ../../artifacts/ci-logs/pwa-build.log
+          npm run build 2>&1 | tee -a ../../artifacts/ci-logs/pwa-build.log
+
       - name: TS 类型检查 + 工具单测 + 双轨基线 + sync-protocol/渠道契约（TS 侧）
         run: |
+          # 根依赖由 pnpm-lock.yaml 管理（src/pwa 独立 npm 锁）；CI 用 npm 仅为
+          # 给 npx 准备 node_modules：根目录无 npm 锁，npm ci 失败时回退 npm install。
           npm ci --registry=https://registry.npmmirror.com || npm install --registry=https://registry.npmmirror.com
-          npx tsc -p tsconfig.main.json --noEmit
-          npx vitest run src/main/orchestrator/tools
-          npx vitest run src/main/sync src/pwa
-          npx vitest run src/main/channels src/main/proactive
-          npx tsx scripts/dual-track-diff.ts
-      - name: PWA 端到端冒烟（Edge 通道：配对 / 查看 / 续聊 / 离线缓存）
-        run: |
-          npx playwright install msedge
-          node scripts/pwa-e2e-test.mjs artifacts/cyrene-cloud/cyrene-cloud-server.dll
-      - name: 留存 cloud-server 产物（失败诊断用）
+          npx tsc -p tsconfig.main.json --noEmit 2>&1 | tee artifacts/ci-logs/tsc.log
+          npx vitest run src/main/orchestrator/tools 2>&1 | tee artifacts/ci-logs/vitest-tools.log
+          npx vitest run src/main/sync src/pwa 2>&1 | tee artifacts/ci-logs/vitest-sync-pwa.log
+          npx vitest run src/main/channels src/main/proactive 2>&1 | tee artifacts/ci-logs/vitest-channels.log
+          npx tsx scripts/dual-track-diff.ts 2>&1 | tee artifacts/ci-logs/dual-track.log
+
+      - name: 留存失败诊断（构建日志）
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: cyrene-cloud-artifacts
-          path: artifacts/cyrene-cloud
+          name: dotnet-ci-diagnostics-linux
+          path: artifacts/ci-logs
+          if-no-files-found: ignore
           retention-days: 7
-
-  # ── Windows：WPF/WinForms 原生编译（此前在 Linux 靠 EnableWindowsTargeting"能编"，真平台才算数） ──
-  build-windows:
-    runs-on: windows-latest
-    if: github.repository == 'lovely-euglena/Cyrene-Agent'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - name: Build cyrene-core（真 Windows 交叉验证，与 Linux 洁净断言互补）
-        run: dotnet build dotnet/cyrene-core -c Release
-        env:
-          DOTNET_CLI_TELEMETRY_OPTOUT: 1
-      - name: Build cyrene-native（WPF/WinForms 原生平台）
-        run: dotnet build dotnet/native-windows -c Release
-        env:
-          DOTNET_CLI_TELEMETRY_OPTOUT: 1
-      - name: Build CyreneVoice
-        run: dotnet build dotnet/voice/CyreneVoice -c Release
