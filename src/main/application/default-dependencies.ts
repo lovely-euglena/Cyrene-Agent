@@ -2201,7 +2201,10 @@ createTray: (input) => {
         // initAdblock 为 per-session 形态 (session, deps, getConfig) → {applyConfig, dispose}；
         // 旧 createBrowserAdblock 全局形态已被重构淘汰，本处同步装配/热应用/释放三链）
         const adblockDeps: AdblockDeps = {
-          loadPrebuilt: (caching) => ElectronBlocker.fromPrebuiltAdsAndTracking(caching as unknown as Parameters<typeof ElectronBlocker.fromPrebuiltAdsAndTracking>[0]),
+          // !189 P0 修复：库签名 fromPrebuiltAdsAndTracking(fetchImpl?, caching?) —— caching 是第二参；
+          // 原实现把 caching 强转成第一参 fetchImpl，fetch(url) 处必抛 TypeError（装配全灭）。
+          // fetchImpl 传 undefined 走库默认全局 fetch（Electron 主进程 Node 18+ 自带）。
+          loadPrebuilt: (caching) => ElectronBlocker.fromPrebuiltAdsAndTracking(undefined, caching as Parameters<typeof ElectronBlocker.fromPrebuiltAdsAndTracking>[1]),
           parseRules: (text) => ElectronBlocker.parse(text) as unknown as AdblockEngine,
           // merge 返回 FilterEngine 基类型；运行时依赖 ElectronBlocker 子类特性（enableBlockingInSession），
           // 契约由 initAdblock 的 AdblockEngine 鸭子接口约束——双跳断言，前提见 adblock-service 注释
