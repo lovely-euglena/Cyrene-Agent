@@ -370,8 +370,10 @@ export function normalizeGeneralSettings(
     travelEnabled: Boolean(input?.travelEnabled),
     playwrightMcpEnabled: Boolean(input?.playwrightMcpEnabled),
     filesystemMcpEnabled: Boolean(input?.filesystemMcpEnabled),
-    searchEngine: ["off", "bocha", "tavily", "minimax", "anySearch", "deepseek"].includes(String(input?.searchEngine))
-      ? (input!.searchEngine as "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek")
+    // !186 P0：zhipu 补进白名单（SearchBackend 已支持 zhipu，类型声明也已有——
+    // 此处白名单漏项导致选智谱保存必然回落 off，且会静默覆盖已启用的源）。
+    searchEngine: ["off", "bocha", "tavily", "minimax", "anySearch", "deepseek", "zhipu"].includes(String(input?.searchEngine))
+      ? (input!.searchEngine as "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek" | "zhipu")
       : "off",
     searchBochaKey: typeof input?.searchBochaKey === "string" ? input.searchBochaKey : "",
     searchTavilyKey: typeof input?.searchTavilyKey === "string" ? input.searchTavilyKey : "",
