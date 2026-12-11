@@ -169,9 +169,14 @@ export function createSshTools(call: SshHostCaller): ToolDefinition[] {
         // !184 P0：写入成功即打配置态标——工具组立刻对模型可见（不依赖宿主运行态）。
         setHostedToolConfigured({ ssh: true });
         // 持久化（!184 跟进）：重启后装配线从 settings 恢复，避免配置态回落。
-        saveGeneralSettings({
-          hostedToolConfigured: { ssh: true, storage: loadGeneralSettings().hostedToolConfigured?.storage === true },
-        });
+        // 防御：settings 写入失败（如无 Electron 环境的异常场景）不阻断保存主流程。
+        try {
+          saveGeneralSettings({
+            hostedToolConfigured: { ssh: true, storage: loadGeneralSettings().hostedToolConfigured?.storage === true },
+          });
+        } catch {
+          /* settings 层不可用时降级为仅内存态 */
+        }
         return `已保存 SSH 档案：${saved?.name ?? host}（id=${saved?.id ?? "?"}，${host}:${profile.port}，${profile.authType}）`;
       } catch (error) {
         return `保存失败：${errorMessage(error)}`;
