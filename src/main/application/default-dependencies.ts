@@ -83,7 +83,7 @@ import { createConversationSessionMigration } from "../orchestrator/conversation
 import { createWikiChatSourceReader } from "../memory/wiki-source";
 import { initializeWikiMemoryScheduler, enableWikiMemoryScheduler, scheduleWikiTurn } from "../memory/wiki-memory-scheduler";
 import { loadSummaryMemoryContext } from "../memory/summary-memory-context";
-import { toolRegistry } from "../orchestrator/tools/registry/tool-registry";
+import { restoreHostedToolConfiguredFromSettings, toolRegistry } from "../orchestrator/tools/registry/tool-registry";
 import { pluginPromptRegistry } from "../../plugins/prompts";
 import type { PluginManager } from "../../plugins/manager";
 import { setLive2dWindowSender } from "../orchestrator/tools/built-in-tools";
@@ -351,6 +351,12 @@ function recoverInterruptedPlanSessions(plansRoot: string): void {
 }
 
 export function createDefaultApplicationDependencies(): ApplicationDependencies {
+  // !184 P0 跟进：启动恢复托管工具"已配置"持久化态——否则重启后配置态回落 false，
+  // SSH/云存储工具组在懒启动闭环修复后仍不可见（审查 !184 建议的 settings 键恢复链）。
+  {
+    const general = loadGeneralSettings();
+    restoreHostedToolConfiguredFromSettings(general.hostedToolConfigured?.ssh, general.hostedToolConfigured?.storage);
+  }
   // Agent Runtime 早于插件管理器构造；通过窄闭包在运行期转发宿主事件，避免反转启动顺序。
   let pluginManager: PluginManager | undefined;
   // 自动压缩与 CHATS_COMPACT 必须共享同一个会话级压缩器，避免两条路径各自组装 provider。

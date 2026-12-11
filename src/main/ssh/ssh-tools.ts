@@ -5,6 +5,7 @@
 // 密码只经由 profiles.upsert 写入 .NET 侧（DPAPI 加密落盘），本层不持久化任何凭据。
 
 import { setHostedToolConfigured, type ToolDefinition } from "../orchestrator/tools/registry/tool-registry";
+import { loadGeneralSettings, saveGeneralSettings } from "../settings/settings-facade";
 
 export interface SshHostCaller {
   (op: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -167,6 +168,10 @@ export function createSshTools(call: SshHostCaller): ToolDefinition[] {
         const saved = (await call("profiles.upsert", { profile }, 15_000)) as SshProfileView | null;
         // !184 P0：写入成功即打配置态标——工具组立刻对模型可见（不依赖宿主运行态）。
         setHostedToolConfigured({ ssh: true });
+        // 持久化（!184 跟进）：重启后装配线从 settings 恢复，避免配置态回落。
+        saveGeneralSettings({
+          hostedToolConfigured: { ssh: true, storage: loadGeneralSettings().hostedToolConfigured?.storage === true },
+        });
         return `已保存 SSH 档案：${saved?.name ?? host}（id=${saved?.id ?? "?"}，${host}:${profile.port}，${profile.authType}）`;
       } catch (error) {
         return `保存失败：${errorMessage(error)}`;

@@ -8,6 +8,7 @@
 // 路径坐标系：所有远端 path 相对档案 rootPath（"" 或 "/" = 根）；越界由 .NET 侧拒绝。
 
 import { setHostedToolConfigured, type  ToolDefinition  } from "../orchestrator/tools/registry/tool-registry";
+import { loadGeneralSettings, saveGeneralSettings } from "../settings/settings-facade";
 
 export interface StorageHostCaller {
   (op: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -250,6 +251,10 @@ export function createStorageTools(call: StorageHostCaller): ToolDefinition[] {
         const saved = (await call("profiles.upsert", { profile, fromSshProfile }, 20_000)) as StorageProfileView | null;
         // !184 P0：写入成功即打配置态标（同 ssh-tools——工具组立刻可见）。
         setHostedToolConfigured({ storage: true });
+        // 持久化（!184 跟进）：重启后装配线从 settings 恢复，避免配置态回落。
+        saveGeneralSettings({
+          hostedToolConfigured: { ssh: loadGeneralSettings().hostedToolConfigured?.ssh === true, storage: true },
+        });
         let message = `已保存云存储档案：${saved?.name ?? nameArg ?? profile.host ?? profile.bucket}（id=${saved?.id ?? "?"}，${saved?.protocol ?? profile.protocol}）`;
 
         if (args.test === true && saved?.id) {

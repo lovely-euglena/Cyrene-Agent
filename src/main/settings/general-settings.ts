@@ -21,6 +21,9 @@ import type { LspServerOverride } from "../lsp/types";
  * 统一保存到 general-settings.json。
  */
 export interface GeneralSettings extends ChatAppearanceSettings {
+  /** 托管工具"已配置"持久化态（!184 P0 跟进）：SSH/云存储工具组的可见性判定
+   * 依据——重启后由装配线恢复到 registry 的内存标志，避免懒启动死锁复发。 */
+  hostedToolConfigured?: { ssh: boolean; storage: boolean };
   /** 功能插件开关表：pluginId -> enabled */
   plugins: Record<string, boolean>;
   /**
