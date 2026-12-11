@@ -535,7 +535,18 @@
     "searchPlaceholder": "Search tools…",
     "disabledBadge": "Disabled",
     "noDescription": "No description",
-    "noMatch": "No matching tool"
+    "noMatch": "No matching tool",
+    "group": {
+      "music": "Music",
+      "ssh": "SSH Remote",
+      "storage": "Cloud Storage",
+      "memory": "Memory",
+      "knowledge": "Knowledge Base",
+      "email": "Email",
+      "network": "Network & Fetch",
+      "system": "System & Files",
+      "other": "Other"
+    }
   },
   "skillPanel": {
     "title": "Skills",

@@ -535,7 +535,18 @@
     "searchPlaceholder": "搜索工具…",
     "disabledBadge": "已禁用",
     "noDescription": "暂无描述",
-    "noMatch": "无匹配工具"
+    "noMatch": "无匹配工具",
+    "group": {
+      "music": "音乐",
+      "ssh": "SSH 远程",
+      "storage": "云存储",
+      "memory": "记忆",
+      "knowledge": "知识库",
+      "email": "邮件",
+      "network": "网络与抓取",
+      "system": "系统与文件",
+      "other": "其他"
+    }
   },
   "skillPanel": {
     "title": "技能",
