@@ -7,25 +7,26 @@ describe("detectSnipasteCliSupport", () => {
     return version;
   };
 
-  it("Beta 标记（不区分大小写、ProductVersion/FileVersion 混排）→ beta", () => {
-    expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("2.8.8 Beta"))).toBe("beta");
-    expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("beta 2.8.8"))).toBe("beta");
-    expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("2.8.8-BETA"))).toBe("beta");
+  it("Beta 标记（不区分大小写、ProductVersion/FileVersion 混排）→ beta", async () => {
+    // !180：detectSnipasteCliSupport 异步化（defaultReadVersion 走 PowerShell 子进程）——断言补 await
+    await expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("2.8.8 Beta"))).resolves.toBe("beta");
+    await expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("beta 2.8.8"))).resolves.toBe("beta");
+    await expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("2.8.8-BETA"))).resolves.toBe("beta");
   });
 
-  it("有版本但无 Beta 标记 → stable", () => {
-    expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("2.8.8"))).toBe("stable");
-    expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("1.0.0"))).toBe("stable");
+  it("有版本但无 Beta 标记 → stable", async () => {
+    await expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("2.8.8"))).resolves.toBe("stable");
+    await expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("1.0.0"))).resolves.toBe("stable");
   });
 
-  it("版本缺失/空白/读取异常 → unknown（走行为探测兜底）", () => {
-    expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read(null))).toBe("unknown");
-    expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read(""))).toBe("unknown");
-    expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("   "))).toBe("unknown");
+  it("版本缺失/空白/读取异常 → unknown（走行为探测兜底）", async () => {
+    await expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read(null))).resolves.toBe("unknown");
+    await expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read(""))).resolves.toBe("unknown");
+    await expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", read("   "))).resolves.toBe("unknown");
     const throwing = () => {
       throw new Error("boom");
     };
-    expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", throwing)).toBe("unknown");
+    await expect(detectSnipasteCliSupport("C:\\snip\\Snipaste.exe", throwing)).resolves.toBe("unknown");
   });
 });
 
