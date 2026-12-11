@@ -551,7 +551,18 @@
     "searchPlaceholder": "ツールを検索…",
     "disabledBadge": "無効",
     "noDescription": "説明はありません",
-    "noMatch": "一致するツールがありません"
+    "noMatch": "一致するツールがありません",
+    "group": {
+      "music": "音楽",
+      "ssh": "SSH リモート",
+      "storage": "クラウドストレージ",
+      "memory": "メモリ",
+      "knowledge": "ナレッジベース",
+      "email": "メール",
+      "network": "ネットワークと取得",
+      "system": "システムとファイル",
+      "other": "その他"
+    }
   },
   "skillPanel": {
     "title": "スキル",
