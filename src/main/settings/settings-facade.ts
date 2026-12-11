@@ -49,6 +49,7 @@ import {
 } from "./launch-at-login";
 
 const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
+  hostedToolConfigured: { ssh: false, storage: false },
   assistantBubbleEnabled: false,
   plugins: {},
   pluginRuntimeEnabled: false,
@@ -367,6 +368,10 @@ export function normalizeGeneralSettings(
     travelEnabled: Boolean(input?.travelEnabled),
     playwrightMcpEnabled: Boolean(input?.playwrightMcpEnabled),
     filesystemMcpEnabled: Boolean(input?.filesystemMcpEnabled),
+    hostedToolConfigured: {
+      ssh: (input as { hostedToolConfigured?: { ssh?: boolean; storage?: boolean } })?.hostedToolConfigured?.ssh === true,
+      storage: (input as { hostedToolConfigured?: { ssh?: boolean; storage?: boolean } })?.hostedToolConfigured?.storage === true,
+    },
     searchEngine: ["off", "bocha", "tavily", "minimax", "anySearch"].includes(String(input?.searchEngine))
       ? (input!.searchEngine as "off" | "bocha" | "tavily" | "minimax" | "anySearch")
       : "off",
