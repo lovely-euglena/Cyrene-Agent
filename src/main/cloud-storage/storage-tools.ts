@@ -252,9 +252,14 @@ export function createStorageTools(call: StorageHostCaller): ToolDefinition[] {
         // !184 P0：写入成功即打配置态标（同 ssh-tools——工具组立刻可见）。
         setHostedToolConfigured({ storage: true });
         // 持久化（!184 跟进）：重启后装配线从 settings 恢复，避免配置态回落。
-        saveGeneralSettings({
-          hostedToolConfigured: { ssh: loadGeneralSettings().hostedToolConfigured?.ssh === true, storage: true },
-        });
+        // 防御：settings 写入失败（如无 Electron 环境的异常场景）不阻断保存主流程。
+        try {
+          saveGeneralSettings({
+            hostedToolConfigured: { ssh: loadGeneralSettings().hostedToolConfigured?.ssh === true, storage: true },
+          });
+        } catch {
+          /* settings 层不可用时降级为仅内存态 */
+        }
         let message = `已保存云存储档案：${saved?.name ?? nameArg ?? profile.host ?? profile.bucket}（id=${saved?.id ?? "?"}，${saved?.protocol ?? profile.protocol}）`;
 
         if (args.test === true && saved?.id) {
