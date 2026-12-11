@@ -166,7 +166,7 @@ export class SnipasteScreenshotClient implements ScreenshotHelperClient {
 
     // 版本预检（#178）：稳定版没有 `snip` CLI，直接发参数会让 Snipaste 本体
     // 弹"命令行参数错误"。预检命中稳定版时给可读错误，不再触发弹窗。
-    const cliSupport = detectSnipasteCliSupport(executable, this.options.readVersionImpl);
+    const cliSupport = await detectSnipasteCliSupport(executable, this.options.readVersionImpl);
     this.cliSupport = cliSupport;
     if (cliSupport === "stable") {
       this.options.logger?.debug("[Snipaste] 版本预检：稳定版无命令行截图支持", executable);

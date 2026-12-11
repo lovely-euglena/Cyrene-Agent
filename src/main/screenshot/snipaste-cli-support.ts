@@ -1,4 +1,4 @@
-import { app } from "electron";
+import { execFile } from "node:child_process";
 
 /** Snipaste 命令行截图支持度。
  * `snip --block -o clipboard` 是 Snipaste Beta 版提供的 CLI；稳定版不识别
@@ -8,21 +8,45 @@ export type SnipasteCliSupport = "beta" | "stable" | "unknown";
 
 const QUICK_EXIT_MS = 1500;
 
-/** 读取可执行文件版本字符串；读不到返回 null（判 unknown，走行为探测兜底）。
- * !180 修复：Electron 无读取第三方 PE 版本资源的 API（app.getFileVersion 不存在，
- * app.getVersion 只返回应用自身版本，语义不符）——直接走 null → 行为探测兜底。 */
-export function defaultReadVersion(_executable: string): string | null {
-  return null;
+/** PE 版本读取缓存：同一 exe 只走一次子进程（截图链路高频，预检不重复付费）。 */
+const versionCache = new Map<string, string | null>();
+
+/** !180 P0 修复：TS 链路生产可用版本读取——恒 null 会让 stable 预检不可达
+ * （稳定版用户照旧弹"命令行参数错误"）。Electron 主进程无读第三方 PE 版本
+ * 资源的 API（app.getFileVersion 不存在），改走 PowerShell FileVersionInfo：
+ * 与 .NET 侧 SnipasteCapture.cs 的 FileVersionInfo 读取对称。读不到/超时/非
+ * Windows 返回 null（判 unknown，走秒退行为探测兜底——兜底语义保留）。 */
+export async function defaultReadVersion(executable: string): Promise<string | null> {
+  if (process.platform !== "win32") return null;
+  if (versionCache.has(executable)) return versionCache.get(executable) ?? null;
+  const version = await new Promise<string | null>((resolve) => {
+    // PowerShell 单引号字面量：路径内 ' 转义为 ''（PowerShell 转义规则）
+    const escaped = executable.replace(/'/g, "''");
+    execFile(
+      "powershell",
+      ["-NoProfile", "-NonInteractive", "-Command", `(Get-Item -LiteralPath '${escaped}').VersionInfo.ProductVersion`],
+      { timeout: 3000, windowsHide: true },
+      (err, stdout) => {
+        if (err || !stdout) return resolve(null);
+        const v = String(stdout).trim();
+        resolve(v || null);
+      },
+    );
+  });
+  versionCache.set(executable, version);
+  return version;
 }
 
-/** 版本字符串 → CLI 支持度。版本信息缺失/读取失败/注入实现抛错 = unknown。 */
-export function detectSnipasteCliSupport(
+/** 版本字符串 → CLI 支持度。版本信息缺失/读取失败/注入实现抛错 = unknown。
+ * !180：异步化——defaultReadVersion 走子进程；调用点（snipaste-client.start）
+ * 本就在 async 链，注入的同步实现（测试）照常兼容。 */
+export async function detectSnipasteCliSupport(
   executable: string,
-  readVersion: (path: string) => string | null = defaultReadVersion,
-): SnipasteCliSupport {
+  readVersion: (path: string) => string | null | Promise<string | null> = defaultReadVersion,
+): Promise<SnipasteCliSupport> {
   let version: string | null;
   try {
-    version = readVersion(executable);
+    version = await readVersion(executable);
   } catch {
     return "unknown";
   }
