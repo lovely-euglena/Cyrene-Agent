@@ -1494,6 +1494,10 @@ export function ChatMessageList({
   }, [followController]);
 
   // 图片/代码块等异步渲染的高度跳变不经过 items 引用变化，ResizeObserver 兜底
+  // !191 P0-2 修复：观察目标原为 el.firstElementChild——渠道会话里那是粘性渠道提示条
+  // （.cy-message-list__channel-context），不是消息内容；且 effect 只依赖 followController，
+  // 会话切换（渠道条出现/消失、首子元素变化）后 observer 仍观察旧节点，回调不再触发。
+  // 修：跳过渠道条选内容根 + conversationId 进依赖（切换会话重观察）。
   useEffect(() => {
     const el = containerRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -1504,9 +1508,12 @@ export function ChatMessageList({
         followRef.current = followController.isFollowing();
       }
     });
-    observer.observe(el.firstElementChild ?? el);
+    const contentRoot = Array.from(el.children).find(
+      (child) => !(child as HTMLElement).classList?.contains("cy-message-list__channel-context"),
+    );
+    observer.observe(contentRoot ?? el);
     return () => observer.disconnect();
-  }, [followController]);
+  }, [followController, conversationId]);
 
   // 打开/切换会话时滚动到底部
   useEffect(() => {
