@@ -31,9 +31,16 @@ export function extractDomain(src: string): string {
 /** img src 判定：主进程映射协议 → local；file:// → 看 fileImageAllowed；白名单/已同意/关闭拦截 → allowed；其余 → blocked */
 export function judgeRemoteImage(src: string, input: RemoteImagePolicyInput, grants: ConsentGrants): RemoteImageVerdict {
   if (isLocalProtocol(src)) return "local";
+  // !193 P0-3 修复：file:// 分支保留作纵深防御第二层——管线层 sanitize protocols.src
+  // 无 file + rehype-harden blockedProtocols 固含 file:，src 在组件渲染前已被剥空，
+  // fileImageAllowed 开关当前不可达（闭环留后续批：需同时改 sanitize+harden）。
   if (src.startsWith("file://")) return input.fileImageAllowed ? "allowed" : "blocked";
-  // 相对路径/内联数据：无外呼风险，直接放行
-  if (!/^https?:\/\//i.test(src)) return "allowed";
+  // !193 P0-3 修复：相对路径收紧——生产聊天窗是 loadFile 的 file:// 页面，
+  // `![x](../../../../Users/x/secret.png)` 会解析为 file:/// 本地文件加载/onerror 侧信道。
+  // data:image/ 在 isLocalProtocol 已放行；其余非 http(s) 一律拦截。
+  // data:image/ 内联数据无外呼风险，放行（相对路径拦截的显式例外）
+  if (src.startsWith("data:image/")) return "allowed";
+  if (!/^https?:\/\//i.test(src)) return "blocked";
   if (!input.blockEnabled) return "allowed";
   const domain = extractDomain(src);
   if (input.whitelist.includes(domain)) return "allowed";

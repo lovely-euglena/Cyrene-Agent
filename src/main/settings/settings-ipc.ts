@@ -257,7 +257,9 @@ export function registerSettingsIpc(deps: SettingsIpcDependencies): void {
       proactiveLifecycle.getProactiveChatService()?.invalidate();
     }
     // 全窗广播（含聊天窗）：安全拦截白名单等设置需要即时生效，渲染端订阅 SETTINGS_GENERAL_CHANGED（#192）
-    broadcastToAuxWindows(IPC.SETTINGS_GENERAL_CHANGED, saved);
+    // !193 P0 修复：广播载荷必须走与返回值相同的出站掩码——vault 权威态下 saved 含
+    // ttsMinimaxKey 等明文密钥，原样广播会把密钥推给所有渲染进程（绕过掩码不变量）。
+    broadcastToAuxWindows(IPC.SETTINGS_GENERAL_CHANGED, maskGeneralSettingsForUi(saved));
     return maskGeneralSettingsForUi(saved); // 复审 P1-2 出站掩码
   });
 
