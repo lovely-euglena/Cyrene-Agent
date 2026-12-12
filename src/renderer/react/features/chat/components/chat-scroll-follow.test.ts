@@ -51,12 +51,40 @@ describe("createScrollFollowController", () => {
     expect(el.scrollTop).toBe(1400);
   });
 
-  it("阅读中内容增高 → scrollTop 同额补偿锚定视口", () => {
+  it("阅读中内容增高 → 不动 scrollTop（!191 P0-1：补偿会把读者拖向底部）", () => {
     const c = createScrollFollowController();
     c.onWheel(-120, false);
     const el = fakeEl(400, 1400, 1000);
-    expect(c.onContentGrew(el, 250)).toBe(true);
-    expect(el.scrollTop).toBe(650);
+    // 流式 token 追加在视口下方：scrollTop 不变=视口内容不动。原「同额补偿」每个 delta
+    // 把视口相对内容向下推、直到近底被拉回贴底（审查数值示例实锤）。
+    expect(c.onContentGrew(el, 250)).toBe(false);
+    expect(el.scrollTop).toBe(400);
+    // 跟随态照常贴底
+    c.reset();
+    expect(c.onContentGrew(el, 100)).toBe(true);
+  });
+
+  it("上滚意图经 scroll 识别（拖滚动条/PageUp 不产 wheel——!191 P0-3）", () => {
+    const c = createScrollFollowController();
+    const el = fakeEl(1800, 2000, 200); // 贴底基线：distance=0
+    c.onScroll(el);
+    expect(c.isFollowing()).toBe(true);
+    el.scrollTop = 1300; // 拖滚动条上滚 500px（scrollTop 减少，无 wheel 事件）
+    c.onScroll(el);
+    expect(c.isFollowing()).toBe(false);
+    // 下滚回近底区间 → 恢复跟随（distance<100）
+    el.scrollTop = 1930;
+    c.onScroll(el);
+    expect(c.isFollowing()).toBe(true);
+    // 近底区间内（<100px）小步上滚 30px：上滚意图优先于近底判定，锁定成立
+    //（原实现该区间 following 恒被 nearBottom 置回 true，「上滚即 false」不成立）
+    el.scrollTop = 1900;
+    c.onScroll(el);
+    expect(c.isFollowing()).toBe(false);
+    // 回底（scrollTop 增回）恢复跟随
+    el.scrollTop = 1999;
+    c.onScroll(el);
+    expect(c.isFollowing()).toBe(true);
   });
 
   it("阅读中高度无增长/收缩 → 不移动滚动位置", () => {

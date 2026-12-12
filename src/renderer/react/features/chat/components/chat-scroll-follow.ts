@@ -16,6 +16,8 @@
  */
 
 export const SCROLL_NEAR_BOTTOM_PX = 100;
+/** !191 P0-3：scrollTop 减少超过该值视为「上滚意图」（过滤亚像素与程序化补偿抖动）。 */
+const SCROLL_UP_INTENT_PX = 2;
 
 /** 最小滚动面接口（容器元素的可测子集） */
 export interface ScrollFollowElement {
@@ -41,15 +43,23 @@ export interface ScrollFollowController {
 
 export function createScrollFollowController(): ScrollFollowController {
   let following = true;
+  // !191 P0-3：scrollTop 基线——scroll 事件里判「上滚意图」（滚动条拖动/键盘翻页不产 wheel）
+  let lastScrollTop = 0;
   return {
     onWheel(deltaY: number, atTop: boolean) {
       // 顶部继续上滚是边缘橡皮筋，不是「我要看历史」的意图
       if (deltaY < 0 && !atTop) following = false;
     },
     onScroll(el: ScrollFollowElement) {
+      // !191 P0-3 修复：上滚意图识别从 wheel 单通道扩到 scroll——拖滚动条/PageUp/Home
+      // 翻页不产 wheel 事件，原实现 following 保持 true 贴底分支照拉（issue #175 症状）。
+      // 上滚意图优先于近底判定（否则 <100px 区间上滚即被置回 true，锁定永不成立）。
+      const scrolledUp = lastScrollTop - el.scrollTop > SCROLL_UP_INTENT_PX;
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
       const nearBottom = distance < SCROLL_NEAR_BOTTOM_PX;
-      if (nearBottom) following = true;
+      if (scrolledUp) following = false;
+      else if (nearBottom) following = true;
+      lastScrollTop = el.scrollTop;
       return nearBottom;
     },
     onContentGrew(el: ScrollFollowElement, grewBy: number) {
@@ -57,11 +67,11 @@ export function createScrollFollowController(): ScrollFollowController {
         el.scrollTop = el.scrollHeight;
         return true;
       }
-      if (grewBy > 0) {
-        // scrollHeight 增量与 scrollTop 同额补偿 = 视口相对内容不动
-        el.scrollTop += grewBy;
-        return true;
-      }
+      // !191 P0-1 修复：阅读态删除 scrollTop += grewBy 补偿——流式新 token 追加在视口
+      // **下方**，scrollTop 不变时视口内容本就不动；同额补偿反而把视口相对内容向下推，
+      // 每个 delta 拖一次、直到进入近底区被 onScroll 拉回贴底（读者被持续拖向底部）。
+      // 上方增长场景（历史图片展开等）由浏览器原生 overflow-anchor 锚定，无需手工补偿。
+      void grewBy;
       return false;
     },
     reset() {
