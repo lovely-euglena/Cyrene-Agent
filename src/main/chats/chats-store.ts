@@ -128,6 +128,11 @@ function readIndexFromDisk(): ChatSessionMeta[] {
         || workspaceDisplayName !== meta.workspaceDisplayName
         || pinned !== meta.pinned
       ) migrated = true;
+      // !199 P0-3 修复：readIndex 重建 meta 只保留固定字段，lastOpenedAt 被丢弃——重启后
+      // 排序退化到 updatedAt，且后续 persistIndex 会把索引里的值重写掉。有值才保留；
+      // 不为此触发回读/迁移（保持 #IKJSNC P1-2「当前格式索引即真相、不触发重写」契约），
+      // 旧索引无该字段→undefined→排序层回退 updatedAt（旧会话本来就没打开过）。
+      const lastOpenedAt = typeof meta.lastOpenedAt === "number" ? meta.lastOpenedAt : undefined;
       normalized.push({
         id: meta.id!,
         title: meta.title!,
@@ -140,6 +145,7 @@ function readIndexFromDisk(): ChatSessionMeta[] {
         workspaceRoot,
         workspaceDisplayName,
         pinned,
+        ...(lastOpenedAt !== undefined ? { lastOpenedAt } : {}),
       });
     }
     if (migrated) atomicWriteJson(indexPath, normalized);
