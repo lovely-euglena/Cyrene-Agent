@@ -21,6 +21,7 @@ interface GeneralValues {
   gitCommitAuthorEmail: string;
   gitUseDedicatedConfig: boolean;
   language: UiLanguage;
+  conversationSortMode: "last-opened" | "last-message";
 }
 
 const defaults: GeneralValues = {
@@ -34,6 +35,7 @@ const defaults: GeneralValues = {
   gitCommitAuthorEmail: "",
   gitUseDedicatedConfig: true,
   language: "zh-CN",
+  conversationSortMode: "last-opened",
 };
 
 function readGeneral(value: unknown): GeneralValues {
@@ -51,6 +53,9 @@ function readGeneral(value: unknown): GeneralValues {
     gitCommitAuthorEmail: typeof input.gitCommitAuthorEmail === "string" ? input.gitCommitAuthorEmail : "",
     gitUseDedicatedConfig: typeof input.gitUseDedicatedConfig === "boolean" ? input.gitUseDedicatedConfig : defaults.gitUseDedicatedConfig,
     language: normalizeUiLanguage(input.language),
+    // !199 P0-1 修复：默认设置入口是聊天窗内 React 设置页（2026-10-01 起），
+    // 排序口径此前只挂在旧 Electron 回退页——React 页补入口，端到端接线闭环。
+    conversationSortMode: input.conversationSortMode === "last-message" ? "last-message" : "last-opened",
   };
 }
 
@@ -110,6 +115,7 @@ export function GeneralSettingsPanel() {
         toastSoundEnabled: values.toastSoundEnabled,
         launchAtLogin: values.launchAtLogin,
         language: values.language,
+        conversationSortMode: values.conversationSortMode,
         gitCommitAuthorName: values.gitCommitAuthorName.trim(),
         gitCommitAuthorEmail: values.gitCommitAuthorEmail.trim(),
       });
@@ -165,6 +171,22 @@ export function GeneralSettingsPanel() {
   }
 
   /** 切换界面语言：先即时生效再落盘，落盘失败时回滚，避免界面与配置不一致。 */
+  // !199 P0-1：会话列表排序口径（「打开就算」/「最后消息」）——保存后侧栏经广播回流重排
+  async function changeConversationSortMode(next: "last-opened" | "last-message") {
+    const previous = values.conversationSortMode;
+    if (next === previous) return;
+    setValues((current) => ({ ...current, conversationSortMode: next }));
+    setStatus(t("settingsPage.preferences.saving"));
+    try {
+      if (!window.settings) throw new Error("Settings API unavailable");
+      await window.settings.saveGeneral({ conversationSortMode: next });
+      setStatus(t("settingsPage.applied"));
+    } catch {
+      setValues((current) => ({ ...current, conversationSortMode: previous }));
+      setStatus(t("settingsPage.saveFailed"));
+    }
+  }
+
   async function changeLanguage(next: UiLanguage) {
     const previous = values.language;
     if (next === previous) return;
@@ -222,6 +244,7 @@ export function GeneralSettingsPanel() {
           <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong>{t("settingsPage.general.toastSound")}</strong><span>{t("settingsPage.general.toastSoundDescription")}</span></div><SettingsSwitch ariaLabel={t("settingsPage.general.toastSound")} checked={values.toastSoundEnabled} onChange={(checked) => { setValues((current) => ({ ...current, toastSoundEnabled: checked })); setStatus(t("settingsPage.preferences.unsaved")); }} /></div>
             <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong>{t("settingsPage.general.launchAtLogin")}</strong><span>{t("settingsPage.general.launchAtLoginDescription")}</span></div><SettingsSwitch ariaLabel={t("settingsPage.general.launchAtLogin")} checked={values.launchAtLogin} onChange={(checked) => { setValues((current) => ({ ...current, launchAtLogin: checked })); setStatus(t("settingsPage.preferences.unsaved")); }} /></div>
             <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong>{t("settingsPage.general.language")}</strong><span>{t("settingsPage.general.languageDescription")}</span></div><SettingsSegmented value={values.language} onChange={(next) => void changeLanguage(next as UiLanguage)} options={[{ label: t("settingsPage.general.chinese"), value: "zh-CN" }, { label: "English", value: "en" }, { label: t("settingsPage.general.japanese"), value: "ja-JP" }, { label: t("settingsPage.general.korean"), value: "ko", disabled: true }]} /></div>
+            <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong>{t("settingsPage.general.conversationSortMode")}</strong><span>{t("settingsPage.general.conversationSortModeDescription")}</span></div><SettingsSegmented value={values.conversationSortMode} onChange={(next) => void changeConversationSortMode(next as "last-opened" | "last-message")} options={[{ label: t("settingsPage.general.conversationSortLastOpened"), value: "last-opened" }, { label: t("settingsPage.general.conversationSortLastMessage"), value: "last-message" }]} /></div>
             <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong>{t("settingsPage.general.disableGpu")}</strong><span>{t("settingsPage.general.disableGpuDescription")}</span><span className="cy-settings-general__notice">{t("settingsPage.general.restartNotice")}</span></div><div className="cy-settings-row__control cy-settings-button-group"><SettingsSwitch ariaLabel={t("settingsPage.general.disableGpu")} checked={values.disableGpuElectron} onChange={(checked) => void saveImmediate("disableGpuElectron", checked)} /><Button onClick={() => window.settings?.openChromeGpu()}>{t("settingsPage.general.gpuInternals")}</Button></div></div>
           </Card>
         </section>
