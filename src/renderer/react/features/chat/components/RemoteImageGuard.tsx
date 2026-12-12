@@ -39,7 +39,11 @@ export function RemoteImageGuard({ src, alt, children }: { src?: string; alt?: s
   }, [domain]);
   const allowPersistent = useCallback(() => {
     if (!domain) return;
-    void window.chat?.saveGeneral?.({ chatRemoteImageWhitelist: [...new Set([...security.chatRemoteImageWhitelist, domain])] });
+    // !193 P0 修复：window.chat（chatApi）没有 saveGeneral——原调用可选链静默 no-op，
+    // 「始终允许此域」从未落盘。改走 settingsApi.saveGeneral（preload 唯一注册面）。
+    void window.settings?.saveGeneral({
+      chatRemoteImageWhitelist: [...new Set([...security.chatRemoteImageWhitelist, domain])],
+    });
     // 白名单保存走广播回流；此处立即本地授权兜底（广播未及时到达时占位也消失）
     consentGrants.grantSession(domain);
     setFailed(false);

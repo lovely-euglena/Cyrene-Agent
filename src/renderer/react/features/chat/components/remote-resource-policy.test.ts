@@ -38,9 +38,10 @@ describe("judgeRemoteImage", () => {
     expect(judgeRemoteImage("file:///etc/passwd.png", { ...defaultInput, fileImageAllowed: true }, c)).toBe("allowed");
   });
 
-  it("相对路径与 data:image/ 内联数据无外呼风险，放行", () => {
+  it("data:image/ 内联数据放行；相对路径拦截（!193 P0：生产聊天窗为 file:// 页面，相对路径可解析为本地文件）", () => {
     const c = createConsentGrants();
-    expect(judgeRemoteImage("assets/local.png", defaultInput, c)).toBe("allowed");
+    expect(judgeRemoteImage("assets/local.png", defaultInput, c)).toBe("blocked");
+    expect(judgeRemoteImage("../../../../Users/x/secret.png", defaultInput, c)).toBe("blocked");
     expect(judgeRemoteImage("data:image/png;base64,AAAA", defaultInput, c)).toBe("allowed");
   });
 

@@ -386,6 +386,10 @@ function messageUrlTransform(url: string, key: string, node: Readonly<Parameters
  */
 const messageSanitizeSchema: SanitizeSchema = {
   ...defaultSanitizeSchema,
+  // !193 P0-2 修复：剥 picture/source——defaultSanitizeSchema 的 source 允许 srcSet，
+  // 而 protocols 没有 srcSet 键（srcSet 不经协议白名单），可绕过 img 守卫外呼。
+  // 聊天内容无 picture 语义需求，整组剥除最稳。
+  tagNames: ((defaultSanitizeSchema.tagNames ?? []) as string[]).filter((t: string) => t !== "picture" && t !== "source"),
   protocols: {
     ...defaultSanitizeSchema.protocols,
     src: [...(defaultSanitizeSchema.protocols?.src ?? ["http", "https"]), "local-sticker", "moment-media", "local-font", "data"],
