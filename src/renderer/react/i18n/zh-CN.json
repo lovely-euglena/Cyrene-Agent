@@ -83,7 +83,7 @@
   },
   "security": {
     "remoteImageBlockedLabel": "已拦截远程图片",
-    "remoteImageFrom": "来自",
+    "remoteImageBlocked": "远程图片已拦截",
     "allowOnce": "仅本次允许",
     "allowSession": "本会话允许",
     "allowPersistent": "始终允许此域",

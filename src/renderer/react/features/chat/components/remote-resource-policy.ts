@@ -52,7 +52,9 @@ function isLocalProtocol(src: string): boolean {
   return (LOCAL_IMAGE_PROTOCOLS as readonly string[]).some((protocol) => src.startsWith(protocol) || src.startsWith(`/${protocol}`));
 }
 
-/** 临时同意状态机：oneShot=精确 URL（本次）；session=域（应用运行期）；持久白名单在设置里，不在此处 */
+/** 临时同意状态机：oneShot=精确 URL（本次）；session=域（聊天会话级——切会话清空，
+ * !193 P1-6 对齐 issue #192「切会话/重启失效」语义，原实现为应用运行期单例）；
+ * 持久白名单在设置里，不在此处 */
 export interface ConsentGrants {
   grantOneShot(url: string): void;
   grantSession(domain: string): void;
@@ -60,12 +62,21 @@ export interface ConsentGrants {
   isGranted(url: string, domain: string): boolean;
   /** 会话级授权清单（占位卡片批量操作/调试展示用），仅运行期 */
   sessionDomains(): readonly string[];
+  /** 绑定聊天会话：conversationId 变化即清空 oneShot 与 session（「本会话允许」的失效边界） */
+  bindConversation(conversationId: string | undefined): void;
 }
 
 export function createConsentGrants(): ConsentGrants {
   const oneShot = new Set<string>();
   const session = new Set<string>();
+  let boundConversation: string | undefined;
   return {
+    bindConversation(conversationId) {
+      if (conversationId === boundConversation) return;
+      boundConversation = conversationId;
+      oneShot.clear();
+      session.clear();
+    },
     grantOneShot(url) {
       oneShot.add(url);
     },

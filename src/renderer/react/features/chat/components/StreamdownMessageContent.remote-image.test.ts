@@ -84,6 +84,19 @@ describe("StreamdownMessageContent 远程图片拦截", () => {
     expect(html).not.toContain("C:/Users/secret.png");
   });
 
+  it("picture/source 的 srcSet 绕过被堵（!193 P0-2：srcSet 不经协议白名单，整组剥除）", async () => {
+    const html = await renderContent('<picture><source srcSet="http://evil.example/x.png 2x"><img src="https://ok.example/a.png"></picture>');
+    expect(html).not.toContain("<source");
+    expect(html).not.toContain("evil.example");
+    expect(html).not.toContain("<picture");
+  });
+
+  it("相对路径 img 不进 DOM（!193 P0-3：file:// 页面下可解析为本地文件）", async () => {
+    const html = await renderContent("![x](../../../../Users/x/secret.png)");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("secret.png");
+  });
+
   it("javascript: href 仍被剥（扩展 src 协议不放松既有安全）", async () => {
     const html = await renderContent("[click](javascript:alert(1))");
     expect(html).not.toContain("javascript:");

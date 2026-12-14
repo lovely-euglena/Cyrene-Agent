@@ -99,7 +99,7 @@
   },
   "security": {
     "remoteImageBlockedLabel": "リモート画像をブロックしました",
-    "remoteImageFrom": "送信元",
+    "remoteImageBlocked": "リモート画像をブロックしました",
     "allowOnce": "今回のみ許可",
     "allowSession": "このセッションで許可",
     "allowPersistent": "このドメインを常に許可",

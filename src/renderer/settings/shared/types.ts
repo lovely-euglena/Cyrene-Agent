@@ -110,12 +110,6 @@ export interface GeneralSettings extends ChatAppearanceSettings {
   tasksVisible: boolean;
   /** 提醒中心音效总开关：关闭后所有 toast 静音 */
   toastSoundEnabled: boolean;
-  /** 外部资源安全（#192）：拦截聊天中的远程图片（http(s) img），默认开 */
-  chatRemoteImageBlockEnabled: boolean;
-  /** 外部资源安全（#192）：允许 file:// 图片子资源。默认关（本地路径探测侧信道风险） */
-  chatFileImageAllowed: boolean;
-  /** 外部资源安全（#192）：始终允许的远程资源域（规范化 hostname），与占位卡「始终允许此域」同一存储 */
-  chatRemoteImageWhitelist: string[];
   launchAtLogin: boolean;
   language: "zh-CN";
   uiTheme: UiThemeChoice;
@@ -132,6 +126,12 @@ export interface GeneralSettings extends ChatAppearanceSettings {
   proactiveDeliveryTarget: ProactiveDeliveryTarget;
   /** 聊天段落间距（em）；主进程已持久化（general settings chatParaSpacing）。 */
   chatParaSpacing?: number;
+  /** 外部资源安全（#192）：拦截聊天中的远程图片（http(s) img），默认开 */
+  chatRemoteImageBlockEnabled: boolean;
+  /** 外部资源安全（#192）：允许 file:// 图片子资源。默认关（本地路径探测侧信道风险） */
+  chatFileImageAllowed: boolean;
+  /** 外部资源安全（#192）：始终允许的远程资源域（规范化 hostname），与占位卡「始终允许此域」同一存储 */
+  chatRemoteImageWhitelist: string[];
   screenshotHotkey?: string;
   screenshotBackend?: "builtin" | "snipaste";
   snipastePath?: string;

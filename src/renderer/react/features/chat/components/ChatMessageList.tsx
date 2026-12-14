@@ -40,6 +40,8 @@ import { FileLinkContext, type FileLinkEnv } from "./FileLinkContext";
 import { ReviewPanel } from "./ReviewPanel";
 import { reportChatPerfRender } from "./chat-perf-probe";
 import { StreamdownMessageContent } from "./StreamdownMessageContent";
+// !193 P1-6：临时同意收窄为会话级——conversationId 变化即清空（issue #192 语义）
+import { consentGrants } from "./RemoteImageGuard";
 import { Archive, ScanLine } from "lucide-react";
 import type { BrowserElementSelection } from "../../../../../shared/browser-panel-types";
 import { Marker, MarkerContent, MarkerIcon } from "../../../components/ui/marker";
@@ -1421,6 +1423,10 @@ export function ChatMessageList({
   const userAvatarUrl = useUserAvatar();
   const [enabledStickers, setEnabledStickers] = useState<EnabledSticker[]>([]);
   const [reasoningExpanded, setReasoningExpanded] = useState<Record<string, boolean>>({});
+  // !193 P1-6：切会话清空「本会话允许」授权（原为应用运行期单例，跨会话保留扩大了同意范围）
+  useEffect(() => {
+    consentGrants.bindConversation(conversationId);
+  }, [conversationId]);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   // 完成态最后一轮：流式期间恒为 null，完成态随 messages 重算。
