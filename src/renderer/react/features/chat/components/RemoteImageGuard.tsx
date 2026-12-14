@@ -12,7 +12,8 @@ import { useSecuritySettings } from "./security-settings-store";
 import { useTranslation } from "../../../i18n";
 import "./RemoteImageGuard.css";
 
-/** 同意状态为应用运行期单例：会话级授权跨聊天会话保留（对齐浏览器"本会话"语义） */
+/** 同意状态单例（会话级语义）：ChatMessageList 在 conversationId 变化时调 bindConversation 清空——
+ *  !193 P1-6 对齐 issue #192「切会话/重启失效」，原「应用运行期跨会话保留」已收窄 */
 export const consentGrants: ConsentGrants = createConsentGrants();
 
 export function RemoteImageGuard({ src, alt, children }: { src?: string; alt?: string; children?: ReactNode }) {

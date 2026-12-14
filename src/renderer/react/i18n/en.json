@@ -83,7 +83,7 @@
   },
   "security": {
     "remoteImageBlockedLabel": "Remote image blocked",
-    "remoteImageFrom": "from",
+    "remoteImageBlocked": "Remote image blocked",
     "allowOnce": "Allow once",
     "allowSession": "Allow this session",
     "allowPersistent": "Always allow this domain",

@@ -8,8 +8,8 @@ import {
   type ControlsConfig,
 } from "streamdown";
 import type { PluggableList } from "unified";
-import rehypeSanitize, { defaultSchema as defaultSanitizeSchema } from "rehype-sanitize";
-import type { Schema as SanitizeSchema } from "hast-util-sanitize";
+import rehypeSanitize, { defaultSchema as defaultSanitizeSchema, type Options as SanitizeSchema } from "rehype-sanitize";
+// !193 P1-5：Schema 类型取 rehype-sanitize 的 Options 出口（= hast-util-sanitize 的 Schema 别名）——hast-util-sanitize 在 pnpm 隔离布局下只是传递依赖，不该被应用源码直接 import
 import type { Pluggable } from "unified";
 import React, { isValidElement, useCallback, useContext, useState, type ReactNode } from "react";
 import { useTranslation } from "../../../i18n";

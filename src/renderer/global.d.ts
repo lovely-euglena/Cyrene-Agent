@@ -54,7 +54,7 @@ interface ChatWindowApi {
   }>;
   /** GeneralSettings 保存后的全窗广播（settings-ipc 广播，安全拦截白名单等即时生效场景订阅，#192） */
   onGeneralSettingsChanged?: (callback: (settings: Record<string, unknown>) => void) => (() => void) | void;
-  /** 渲染端写回 GeneralSettings 局部补丁（占位卡「始终允许此域」写白名单，#192） */
+  /** 渲染端写回 GeneralSettings 局部补丁（占位卡「始终允许此域」写白名单，#192）——!193 P0-4 修后实际走 settingsApi.saveGeneral，此声明保留给窄化后的聊天窗 API */
   saveGeneral?: (patch: Record<string, unknown>) => Promise<unknown>;
 }
 

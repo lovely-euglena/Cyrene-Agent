@@ -88,3 +88,23 @@ describe("createConsentGrants", () => {
     expect(c.sessionDomains()).toEqual([]);
   });
 });
+
+
+describe("ConsentGrants 会话级语义（!193 P1-6）", () => {
+  it("切会话清空 session/oneShot；同会话重复 bind 不清空", () => {
+    const c = createConsentGrants();
+    c.bindConversation("conv-a");
+    c.grantSession("evil.example");
+    c.grantOneShot("https://one.example/x.png");
+    expect(c.isGranted("https://evil.example/a.png", "evil.example")).toBe(true);
+    expect(c.isGranted("https://one.example/x.png", "one.example")).toBe(true);
+    // 同会话重复 bind：不清空
+    c.bindConversation("conv-a");
+    expect(c.isGranted("https://evil.example/a.png", "evil.example")).toBe(true);
+    // 切会话：全清
+    c.bindConversation("conv-b");
+    expect(c.isGranted("https://evil.example/a.png", "evil.example")).toBe(false);
+    expect(c.isGranted("https://one.example/x.png", "one.example")).toBe(false);
+    expect(c.sessionDomains()).toEqual([]);
+  });
+});
