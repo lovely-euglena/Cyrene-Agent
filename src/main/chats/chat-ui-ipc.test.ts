@@ -242,3 +242,35 @@ describe("chat reasoning IPC", () => {
     });
   });
 });
+
+
+describe("CHAT_INGEST_FILES 形态兼容（!136 复审 P0）", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    mocks.handlers.clear();
+  });
+
+  it("preload 的 {path, mime} 对象数组与 string[] 都产出附件描述", async () => {
+    const { registerChatUiIpc } = await import("./chat-ui-ipc");
+    registerChatUiIpc({
+      live2dWindowLifecycle: { getDiagnostics: () => ({}) },
+      windowManager: null,
+    });
+    const handler = mocks.handlers.get(IPC.CHAT_INGEST_FILES);
+    expect(handler).toBeDefined();
+    // {path, mime} 对象形态（preload ingestDroppedFiles 实发）——原实现过滤为空
+    const fromObjects = await handler({} as never, [{ path: "/tmp/a.pdf", mime: "application/pdf" }]);
+    expect(Array.isArray(fromObjects)).toBe(true);
+    expect(fromObjects).toHaveLength(1);
+    // string 形态向后兼容
+    const fromStrings = await handler({} as never, ["/tmp/b.txt"]);
+    expect(fromStrings).toHaveLength(1);
+    // 混合+垃圾条目：string 按契约原样当路径（含 "junk"）；对象必须有 path；数字/无 path 对象剔除
+    const mixed = await handler({} as never, [{ path: "/tmp/c.md" }, "junk", 42, { mime: "x" }, "/tmp/d.png"]);
+    expect(mixed).toHaveLength(3);
+    expect((mixed[0] as { name: string }).name).toBe("c.md");
+    // 空输入
+    expect(await handler({} as never, [])).toEqual([]);
+    expect(await handler({} as never, "not-array")).toEqual([]);
+  });
+});

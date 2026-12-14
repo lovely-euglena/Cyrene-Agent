@@ -171,10 +171,23 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
   });
 
   ipc.handle(IPC.CHAT_INGEST_FILES, async (_event, paths: unknown) => {
-    const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === "string") : [];
+    // !136 复审 P0 修复：preload（ingestDroppedFiles）发送的是 {path, mime} 对象数组，
+    // 原实现只收 string[]——整个数组被过滤为空返回 []，Windows 粘贴非图片文件
+    // （PDF/文本/压缩包）静默无附件。对齐上游 origin/origin e18c9759 的形态兼容：
+    // string 与 {path, mime} 对象都接受（mime 当前仅透传不参与描述，保留给后续按类型分流）。
+    const list = Array.isArray(paths)
+      ? paths.flatMap((entry): Array<{ path: string }> => {
+        if (typeof entry === "string") return [{ path: entry }];
+        if (entry && typeof entry === "object" && typeof (entry as { path?: unknown }).path === "string") {
+          const path = (entry as { path: string }).path;
+          return path ? [{ path }] : [];
+        }
+        return [];
+      })
+      : [];
     if (list.length === 0) return [];
     try {
-      return list.map((filePath) => describePendingAttachment(filePath));
+      return list.map(({ path: filePath }) => describePendingAttachment(filePath));
     } catch (err: any) {
       console.error("[Cyrene] ingestFiles ERROR:", err?.message || err);
       return [];
