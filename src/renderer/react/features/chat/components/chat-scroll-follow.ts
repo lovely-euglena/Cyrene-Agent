@@ -70,7 +70,11 @@ export function createScrollFollowController(): ScrollFollowController {
       // !191 P0-1 修复：阅读态删除 scrollTop += grewBy 补偿——流式新 token 追加在视口
       // **下方**，scrollTop 不变时视口内容本就不动；同额补偿反而把视口相对内容向下推，
       // 每个 delta 拖一次、直到进入近底区被 onScroll 拉回贴底（读者被持续拖向底部）。
-      // 上方增长场景（历史图片展开等）由浏览器原生 overflow-anchor 锚定，无需手工补偿。
+      // 上方增长场景（历史图片展开等）：普通模式由浏览器原生 overflow-anchor 锚定；
+      // 虚拟列表模式（.cy-message-list__virtual-list 关闭了 overflow-anchor）由虚拟化
+      // 按项定位自身处理。两种模式都无需在此手工补偿。
+      //（挂载点核验：事件挂在 .cy-message-list——overflow-y:auto 的唯一滚动容器；
+      // Bubble.List autoScroll 已关，内层 .ant-bubble-list 仅 min-height 不参与滚动。）
       void grewBy;
       return false;
     },
