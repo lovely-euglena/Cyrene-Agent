@@ -548,6 +548,27 @@ describe("chats store", () => {
     ]);
   });
 
+  it("索引回读保留 lastOpenedAt（!199 P1-4：重启后排序不退化、不触发重写）", async () => {
+    const root = path.join(electronMock.userDataDir, "cyrene-chats");
+    fs.mkdirSync(path.join(root, "sessions"), { recursive: true });
+    const indexRows = [{
+      id: "opened-one", title: "打开过的会话", identityId: null,
+      createdAt: 1, updatedAt: 2, messageCount: 1,
+      mode: "chat", pinned: false, lastOpenedAt: 1700000000000,
+    }];
+    fs.writeFileSync(path.join(root, "index.json"), JSON.stringify(indexRows));
+
+    const store = await import("./chats-store");
+    store.initialize();
+
+    // 回读后字段保留（排序层据此「打开就算」，否则回退 updatedAt）
+    expect(store.listSessions()).toEqual([
+      expect.objectContaining({ id: "opened-one", lastOpenedAt: 1700000000000 }),
+    ]);
+    // #IKJSNC P1-2 契约保持：当前格式索引不因补字段被重写
+    expect(fs.readFileSync(path.join(root, "index.json"), "utf8")).toBe(JSON.stringify(indexRows));
+  });
+
   it("旧格式索引仍回读会话文件迁移补全 mode/pinned/workspace", async () => {
     const root = path.join(electronMock.userDataDir, "cyrene-chats");
     const sessionsDir = path.join(root, "sessions");
