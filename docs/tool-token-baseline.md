@@ -10,9 +10,9 @@
 
 | mode | 组合 | 工具数 | catalog tokens | schema tokens | 合计 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| chat | default | 9 | 284 | 734 | 1018 |
-| code | default | 15 | 429 | 1760 | 2189 |
-| work | default | 17 | 467 | 1918 | 2385 |
-| chat | all-hosted | 13 | 365 | 1094 | 1459 |
-| code | all-hosted | 26 | 650 | 2799 | 3449 |
-| work | all-hosted | 32 | 769 | 3317 | 4086 |
+| chat | default | 9 | 284 | 1162 | 1446 |
+| code | default | 15 | 429 | 2781 | 3210 |
+| work | default | 17 | 467 | 3008 | 3475 |
+| chat | all-hosted | 13 | 365 | 1857 | 2222 |
+| code | all-hosted | 26 | 650 | 5198 | 5848 |
+| work | all-hosted | 32 | 769 | 6120 | 6889 |

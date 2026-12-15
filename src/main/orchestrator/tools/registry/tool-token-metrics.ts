@@ -5,7 +5,7 @@
  * - tokens = ceil(chars / 4)（近似；门禁只依赖同口径下的相对变化）
  * - catalog 层 = buildToolCatalog(getEnabledToolsForMode(mode)) 真实系统提示文本
  * - schema 层 = function calling tools 数组的标准结构化 JSON
- *   （tools.map(t => ({ name, description, parameters }))）
+ *   （与 cyrene-harness 的 ToolSpec 装配同构：name=id，parameters=inputSchema 组装）
  * - 组合：mode ∈ {chat, code, work} × 配置 ∈ {default, all-hosted}
  *   （all-hosted = SSH/云存储/音乐三组托管工具强制可见，等价实机全配置；
  *     需先 import built-in-tools 完成注册）
@@ -23,12 +23,27 @@ export function approxTokens(chars: number): number {
 }
 
 function schemaChars(tools: readonly ToolDefinitionLike[]): number {
+  // !184 P1-3 修复（!188 审查发现）：原读 t.parameters——ToolDefinition 没有该字段，
+  // JSON.stringify 直接丢键，schema tokens 实际只统计了工具名/描述。按 harness 真实装配
+  // 形态读（cyrene-harness.ts：name 用 id，parameters 由 inputSchema.properties/required 组装）。
   return JSON.stringify(
-    tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
+    tools.map((t) => ({
+      name: t.id,
+      description: t.description,
+      parameters: {
+        type: "object" as const,
+        properties: t.inputSchema.properties,
+        required: t.inputSchema.required,
+      },
+    })),
   ).length;
 }
 
-type ToolDefinitionLike = { name: string; description?: string; parameters?: unknown };
+type ToolDefinitionLike = {
+  id: string;
+  description?: string;
+  inputSchema: { properties?: unknown; required?: unknown };
+};
 
 export interface ToolTokenRow {
   mode: TokenMode;

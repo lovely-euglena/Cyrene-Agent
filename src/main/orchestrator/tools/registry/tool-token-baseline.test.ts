@@ -10,13 +10,16 @@ import "../built-in-tools";
  * 有意增大工具区时同步 `npx tsx scripts/tool-token-baseline.ts --write` 更新 docs。
  * 门禁口径详见 docs/tool-token-baseline.md。
  */
+// !184 P1-3（!188 审查发现）：schema 层原读不存在的 t.parameters，只统计到工具名/描述——
+// 修正为 inputSchema 真实装配后 schemaTokens 大涨（如 chat|default 734→1162），这是
+// 测量修正不是工具区膨胀；catalog 层与 toolCount 不变。基线按修正口径重立。
 const BASELINE: Record<string, { toolCount: number; catalogTokens: number; schemaTokens: number }> = {
-  "chat|default": { toolCount: 9, catalogTokens: 284, schemaTokens: 734 },
-  "code|default": { toolCount: 15, catalogTokens: 429, schemaTokens: 1760 },
-  "work|default": { toolCount: 17, catalogTokens: 467, schemaTokens: 1918 },
-  "chat|all-hosted": { toolCount: 13, catalogTokens: 365, schemaTokens: 1094 },
-  "code|all-hosted": { toolCount: 26, catalogTokens: 650, schemaTokens: 2799 },
-  "work|all-hosted": { toolCount: 32, catalogTokens: 769, schemaTokens: 3317 },
+  "chat|default": { toolCount: 9, catalogTokens: 284, schemaTokens: 1162 },
+  "code|default": { toolCount: 15, catalogTokens: 429, schemaTokens: 2781 },
+  "work|default": { toolCount: 17, catalogTokens: 467, schemaTokens: 3008 },
+  "chat|all-hosted": { toolCount: 13, catalogTokens: 365, schemaTokens: 1857 },
+  "code|all-hosted": { toolCount: 26, catalogTokens: 650, schemaTokens: 5198 },
+  "work|all-hosted": { toolCount: 32, catalogTokens: 769, schemaTokens: 6120 },
 };
 
 const TOLERANCE = 1.05;
