@@ -101,6 +101,11 @@ export function initAdblock(
   getConfig: () => AdblockConfig,
 ): { applyConfig(): Promise<void>; dispose(): void } {
   const state: AdblockState = { blocker: null, signature: null, session };
+  // !189 P1-5：装配代数——在途装配（联网拉取可达数秒）期间开关被关/配置再变时，
+  // 旧代结果落盘前先对代数，过期即丢弃，不再 enableBlockingInSession（原实现：
+  // 关闭后首次装配完成仍会启用引擎——设置显示关闭、实际仍在拦截）。
+  let assemblyGeneration = 0;
+  let disposed = false;
 
   const applyConfig = async (): Promise<void> => {
     const config = getConfig();
@@ -113,6 +118,7 @@ export function initAdblock(
       state.blocker = null;
       state.signature = null;
     }
+    const generation = ++assemblyGeneration;
     if (!config.enabled) {
       logger.info(LogTag.Browser, "[adblock] 已关闭");
       state.signature = signature;
@@ -124,6 +130,8 @@ export function initAdblock(
         read: (p) => fs.promises.readFile(p),
         write: (p, data) => fs.promises.writeFile(p, data),
       });
+      // 代数过期或已 dispose：丢弃本次装配结果（配置已变/应用退出）
+      if (disposed || generation !== assemblyGeneration) return;
       const rulesText = buildAllowlistRulesText(config.allowlist);
       state.blocker = rulesText ? deps.mergeEngines([prebuilt, deps.parseRules(rulesText)]) : prebuilt;
       state.blocker.enableBlockingInSession(session);
@@ -134,6 +142,8 @@ export function initAdblock(
       logger.warn(LogTag.Browser, "[adblock] 引擎装配失败，尝试回退旧缓存:", err);
       try {
         const buffer = await fs.promises.readFile(deps.cachePath);
+        // 回退路径同判代数（读取期间配置可能已变/已 dispose）
+        if (disposed || generation !== assemblyGeneration) return;
         state.blocker = deps.deserialize(buffer);
         state.blocker.enableBlockingInSession(session);
         state.signature = signature;
@@ -149,6 +159,8 @@ export function initAdblock(
   return {
     applyConfig,
     dispose() {
+      // !189 P1-5：置 disposed——在途装配完成时丢弃结果，不再启用引擎（应用退出清理路径）
+      disposed = true;
       if (state.blocker) {
         try { state.blocker.disableBlockingInSession(state.session); } catch { /* 已销毁则忽略 */ }
         state.blocker = null;
