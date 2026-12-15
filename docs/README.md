@@ -32,6 +32,7 @@
 | [pr-review-rules.md](./pr-review-rules.md) | 现行 | PR 审查规则：通用门槛 / 全模块矩阵 / 高危敏感专项 / 阻断标准 |
 | [multi-agent-architecture.md](./multi-agent-architecture.md) | 现行 | 多 Agent 编排（Plan B：编排下沉 .NET，循环复用 TS CyreneHarness） |
 | [local-models.md](./local-models.md) | 现行 | 本地模型（BGE-M3 等）的一键下载 / 放置与许可 |
+| [tool-token-baseline.md](./tool-token-baseline.md) | 现行 | 工具区 token 基线表（#164 口径：catalog+schema 双层，all-hosted 组合；门禁 = 基线×1.05） |
 | [cloud-storage.md](./cloud-storage.md) | 设计 | 云存储工具设计文档 |
 | [bug-report-20260926.md](./bug-report-20260926.md) | 记录 | 2026-09-26 问题报告 |
 | [CONTRIBUTORS.md](./CONTRIBUTORS.md) | 现行 | 贡献者名单 |
