@@ -53,12 +53,17 @@ describe("createScrollFollowController", () => {
 
   it("阅读中内容增高 → 不动 scrollTop（!191 P0-1：补偿会把读者拖向底部）", () => {
     const c = createScrollFollowController();
+    // !191 P1-4：用真实阅读态（distance≥100）——原用例 scrollTop=400/scrollHeight=1400/
+    // clientHeight=1000 → distance=0（贴底），靠 onWheel 强制 following=false 模拟阅读，
+    // 状态不自洽且掩盖补偿方向问题。本例：scrollTop=300, clientHeight=800 → 视口底部
+    // 在 1100，距 scrollHeight 1400 有 300px（真实阅读中）。
     c.onWheel(-120, false);
-    const el = fakeEl(400, 1400, 1000);
+    const el = fakeEl(300, 1400, 800);
+    expect(1400 - 300 - 800).toBeGreaterThanOrEqual(100); // 阅读态前置断言
     // 流式 token 追加在视口下方：scrollTop 不变=视口内容不动。原「同额补偿」每个 delta
     // 把视口相对内容向下推、直到近底被拉回贴底（审查数值示例实锤）。
     expect(c.onContentGrew(el, 250)).toBe(false);
-    expect(el.scrollTop).toBe(400);
+    expect(el.scrollTop).toBe(300);
     // 跟随态照常贴底
     c.reset();
     expect(c.onContentGrew(el, 100)).toBe(true);
@@ -116,5 +121,34 @@ describe("takeContentGrew", () => {
     expect(ref.current).toBe(1300);
     // ResizeObserver 与 items effect 先后触发同一段增量，第二次为 0
     expect(takeContentGrew(el, ref)).toBe(0);
+  });
+});
+
+
+describe("核心组合：上滚锁定 + 流式内容增高（!191 P1-4）", () => {
+  it("scroll 通道锁定后流式增高不贴底不补偿（issue #175 主症状闭环）", () => {
+    const c = createScrollFollowController();
+    const el = fakeEl(1000, 2000, 1000); // 贴底基线
+    c.onScroll(el);
+    expect(c.isFollowing()).toBe(true);
+    // 拖滚动条上滚锁定（无 wheel）
+    el.scrollTop = 600;
+    c.onScroll(el);
+    expect(c.isFollowing()).toBe(false);
+    // 流式增高 500（fake 对象需手动推进 scrollHeight）：阅读态不动（既不贴底也不补偿）
+    el.scrollHeight = 2500;
+    expect(c.onContentGrew(el, 500)).toBe(false);
+    expect(el.scrollTop).toBe(600);
+    // 继续增高仍然不动
+    el.scrollHeight = 2800;
+    expect(c.onContentGrew(el, 300)).toBe(false);
+    expect(el.scrollTop).toBe(600);
+    // 用户回底恢复跟随，后续增高贴底
+    el.scrollTop = 2799;
+    c.onScroll(el);
+    expect(c.isFollowing()).toBe(true);
+    el.scrollHeight = 2810;
+    expect(c.onContentGrew(el, 10)).toBe(true);
+    expect(el.scrollTop).toBe(2810);
   });
 });
