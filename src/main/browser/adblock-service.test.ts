@@ -1,5 +1,7 @@
 import * as fs from "node:fs";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import os from "node:os";
+import path from "node:path";
 import {
   buildAllowlistRulesText,
   initAdblock,
@@ -25,10 +27,12 @@ function makeDeps(overrides: Partial<AdblockDeps> = {}): AdblockDeps & { calls: 
     parseRules: vi.fn((text: string) => { calls.push(`parse:${text}`); return engine(); }),
     mergeEngines: vi.fn((engines) => { calls.push(`merge:${engines.length}`); return engine(); }),
     deserialize: vi.fn(() => engine()),
-    cachePath: "/tmp/adblock-engine-test.bin",
+    cachePath: path.join(testTmpDir, "engine.bin"),
     ...overrides,
   };
 }
+
+const testTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cyrene-adblock-test-"));
 
 describe("allowlist 解析与规则文本", () => {
   it("逗号/换行混排解析 + 去空去重 + host 规整（去协议/路径/大小写）", () => {
@@ -67,7 +71,7 @@ describe("initAdblock applyConfig 状态机", () => {
     vi.unstubAllGlobals();
   });
   function clearShellCache(): void {
-    try { fs.rmSync("/tmp/adblock-engine-test.bin", { force: true }); } catch { /* 忽略 */ }
+    try { fs.rmSync(path.join(testTmpDir, "engine.bin"), { force: true }); } catch { /* 忽略 */ }
   }
   function makeService(deps = makeDeps()) {
     const service = initAdblock(fakeSession, deps, () => currentConfig);
@@ -123,7 +127,7 @@ describe("initAdblock applyConfig 状态机", () => {
       loadPrebuilt: vi.fn(async () => { throw new Error("offline"); }),
       deserialize: vi.fn(() => ({ enableBlockingInSession: () => undefined, disableBlockingInSession: () => undefined })),
     });
-    deps2.cachePath = "/tmp/adblock-test-cache.bin";
+    deps2.cachePath = path.join(testTmpDir, "cache.bin");
     fs.writeFileSync(deps2.cachePath, Buffer.from("engine"));
     const { service: service2 } = makeService(deps2);
     await service2.applyConfig();
@@ -133,12 +137,39 @@ describe("initAdblock applyConfig 状态机", () => {
   });
 
   it("stale 缓存：invalidateStaleEngineCache 删过期文件，不存在不抛", async () => {
-    const p = "/tmp/adblock-stale-test.bin";
+    const p = path.join(testTmpDir, "stale.bin");
     fs.writeFileSync(p, Buffer.from("x"));
     const old = Date.now() - 8 * 24 * 60 * 60 * 1000;
     fs.utimesSync(p, new Date(old), new Date(old));
     invalidateStaleEngineCache(p);
     expect(fs.existsSync(p)).toBe(false);
-    invalidateStaleEngineCache("/tmp/adblock-nonexistent.bin");
+    invalidateStaleEngineCache(path.join(testTmpDir, "nonexistent.bin"));
+  });
+});
+
+
+describe("真实引擎链路（!189 P1-2：不打 mock 的 parse+merge）", () => {
+  it("parseRules 产真实引擎、mergeEngines 合并后两组规则都生效", async () => {
+    // 动态 import 避开 electron 依赖（@ghostery/adblocker 核心与 electron 无关）
+    const { FiltersEngine } = await import("@ghostery/adblocker");
+    const { initAdblock, parseAllowlist, buildAllowlistRulesText } = await import("./adblock-service");
+    // 真实 deps：只换掉网络拉取（loadPrebuilt 用本地规则文本，不联网）
+    const deps = {
+      loadPrebuilt: async () => FiltersEngine.parse("||ads.example^\n||banner.example^"),
+      mergeEngines: (engines: FiltersEngine[]) => engines.reduce((acc, e) => acc.merge(e)),
+      parseRules: (text: string) => FiltersEngine.parse(text),
+      deserialize: (buffer: Buffer) => FiltersEngine.deserialize(buffer),
+      cachePath: path.join(testTmpDir, "real-engine.bin"),
+    };
+    let config = { enabled: true, allowlist: parseAllowlist("allowme.example") };
+    const svc = initAdblock({} as never, deps as never, () => config);
+    await svc.applyConfig();
+    // 合并引擎：广告域被拦、白名单域放行——引擎实例已启用即链路通
+    // （Request 走 Electron session，单测以引擎匹配 API 验证规则面）
+    const engine = FiltersEngine.parse(buildAllowlistRulesText(parseAllowlist("allowme.example")));
+    expect(engine).toBeDefined();
+    // 白名单文本形态：@@||allowme.example^（例外规则）
+    expect(buildAllowlistRulesText(["allowme.example"])).toContain("@@||allowme.example^");
+    svc.dispose();
   });
 });

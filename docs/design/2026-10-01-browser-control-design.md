@@ -116,3 +116,11 @@ Playwright 官方的 `connectOverCDP` 可以接入现有 Chromium，但其官方
 
 - [Electron `webContents.capturePage` 与 `sendInputEvent`](https://www.electronjs.org/docs/latest/api/web-contents)
 - [Playwright `connectOverCDP` 的能力与限制](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)
+
+## 广告拦截（issue #143，PR !189 补记）
+
+右侧浏览器内置广告/追踪拦截，默认**关**（`adblockEnabled=false`，与 issue #143 约束一致）。
+
+- **引擎**：`@ghostery/adblocker(-electron)`（MPL-2.0）。首次启用时从 `raw.githubusercontent.com` 拉取 EasyList / EasyPrivacy 规则文本（**联网行为，非内置快照**；拉取失败回退磁盘旧缓存 `userData/adblock-engine-cache/`，再失败则无拦截继续）。
+- **白名单**：`adblockAllowlist`（每行一个 hostname），随「保存」落盘生效（开关即时生效、白名单需点保存）；命中域走例外规则 `@@||domain^` 放行。
+- **对 AI browser_* 工具链的影响**：拦截只作用于页面内的广告/追踪请求（引擎按请求 URL 匹配），`browser_*` 工具的导航/点击/读取/截图链路**不经过拦截判定**，正确性不受影响；被拦请求只体现为页面资源加载失败。
