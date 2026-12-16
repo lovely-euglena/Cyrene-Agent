@@ -176,8 +176,6 @@ export interface GeneralSettings extends ChatAppearanceSettings {
   searchAnySearchKey: string;
   /** DeepSeek Search API key（searchEngine=deepseek 时使用） */
   searchDeepseekKey: string;
-  /** 智谱 key 来源：shared=复用模型厂商 key，custom=独立 key（实现口径 L381） */
-  searchZhipuKeySource: "shared" | "custom";
   /** 智谱搜索 API key（source=independent 时使用） */
   searchZhipuKey: string;
   /** ✉️邮件发送插件是否启用 */
