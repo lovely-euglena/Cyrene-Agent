@@ -126,7 +126,6 @@ const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
   searchTavilyKey: "",
   searchMinimaxKey: "",
   searchDeepseekKey: "",
-  searchZhipuKeySource: "shared",
   searchZhipuKey: "",
   searchAnySearchKey: "",
   emailEnabled: false,
@@ -380,7 +379,6 @@ export function normalizeGeneralSettings(
     searchMinimaxKey: typeof input?.searchMinimaxKey === "string" ? input.searchMinimaxKey : "",
     searchAnySearchKey: typeof input?.searchAnySearchKey === "string" ? input.searchAnySearchKey : "",
     searchDeepseekKey: typeof input?.searchDeepseekKey === "string" ? input.searchDeepseekKey : "",
-    searchZhipuKeySource: input?.searchZhipuKeySource === "custom" ? "custom" : "shared",
     searchZhipuKey: typeof input?.searchZhipuKey === "string" ? input.searchZhipuKey : "",
     emailEnabled: Boolean(input?.emailEnabled),
     emailSmtpHost: typeof input?.emailSmtpHost === "string" ? input.emailSmtpHost : "",
@@ -660,23 +658,11 @@ export function refreshGeneralSettingsFromKeyring(): void {
   }
 }
 
-/** 智谱搜索 key 解析（#186 扩展）：searchZhipuKeySource =
- * "shared" → 复用 GLM 对话渠道的 perProvider.glm.apiKey（同平台同 key）；
- * "custom" → 用搜索设置里单独填写的 searchZhipuKey。返回空串=未配置，
- * 调用方报 E_SEARCH_KEY_MISSING。 */
+/** 智谱搜索 key 解析（#186 扩展，!186 审查修正）：只支持自定义 key——
+ * bigmodel 的聊天 API key 与 Web Search API key 不通用（不同产品线计费/签发），
+ * 原「shared 复用 GLM 聊天 key」语义不成立且 perProvider["glm"] 以 providerId 取键
+ * 永远取不到（perProvider 键是厂商显示名"GLM（智谱）"，仓库无 providerId 写入路径）。 */
 export function resolveSearchZhipuKey(): string {
-  const settings = loadGeneralSettings();
-  if (settings.searchZhipuKeySource === "custom") return settings.searchZhipuKey.trim();
-  const provider = (loadModelSettingsSafe()?.perProvider ?? {})["glm"];
-  return (provider?.apiKey ?? "").trim();
+  return loadGeneralSettings().searchZhipuKey.trim();
 }
 
-function loadModelSettingsSafe(): { perProvider?: Record<string, { apiKey?: string }> } | null {
-  try {
-    // 懒加载避免 settings-facade ↔ model-settings 启动期循环依赖
-    const { loadModelSettings } = require("./model-settings") as typeof import("./model-settings");
-    return loadModelSettings();
-  } catch {
-    return null;
-  }
-}
