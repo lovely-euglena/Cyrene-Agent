@@ -33,6 +33,7 @@ import { detectSnipasteCliSupport, isQuickExit, type SnipasteCliSupport } from "
 
 export interface SnipasteChildProcess {
   on(event: "error", listener: (error: Error) => void): unknown;
+  /** exit 事件带退出码（!180 P1-1：秒退兜底需区分「转发成功 exit 0」与「拒参退出非零」） */
   on(event: "exit", listener: (code: number | null) => void): unknown;
   kill(): unknown;
 }
@@ -189,7 +190,7 @@ export class SnipasteScreenshotClient implements ScreenshotHelperClient {
         executable,
         ["snip", "--block", "-o", "clipboard"],
       );
-      const elapsedMs = await this.waitChild(child);
+      const { elapsedMs, exitCode } = await this.waitChild(child);
 
       this.currentCaptureState = "committing";
       // 剪贴板就绪轮询（P1 修复）：`snip --block` 的 CLI 进程若走「转发给
@@ -201,9 +202,13 @@ export class SnipasteScreenshotClient implements ScreenshotHelperClient {
       if (!after || (before !== null && before.equals(after))) {
         // 行为探测兜底（#178）：版本信息读不出（unknown）时，"CLI 进程秒退 +
         // 剪贴板无变化"大概率是稳定版拒绝了参数（弹窗后退出）——报可读的
-        // CLI 不支持，而不是误导性的"已取消"。Beta 转发秒退属正常路径，
-        // 用户真取消时走原 SCREENSHOT_CANCELLED 语义，不受影响。
-        if (this.cliSupport === "unknown" && isQuickExit(elapsedMs)) {
+        // CLI 不支持，而不是误导性的"已取消"。
+        // !180 P1-1 收窄：生产 cliSupport 恒为 unknown，原兜底是线上唯一新增行为，
+        // 但 Beta「转发给常驻进程后立即退出」也是秒退（exit 0）——用户选区耗时超过
+        // 轮询窗时剪贴板无变化，会被误报「请升级 Snipaste Beta」（用户本来就是
+        // Beta）。加退出码判别：转发成功 exit 0 走取消语义；拒参/异常退出
+        // （非零码）才报 CLI 不支持。
+        if (this.cliSupport === "unknown" && isQuickExit(elapsedMs) && exitCode !== 0) {
           throw new Error("SNIPASTE_CLI_UNSUPPORTED");
         }
         throw new Error("SCREENSHOT_CANCELLED:user");
@@ -280,10 +285,10 @@ export class SnipasteScreenshotClient implements ScreenshotHelperClient {
     throw new Error("SNIPASTE_START_FAILED");
   }
 
-  /** 等待 CLI 进程退出；返回存活毫秒数（秒退探测用，#178）。
+  /** 等待 CLI 进程退出；返回存活毫秒数与退出码（秒退探测用，#178/!180 P1-1）。
    * 超时仍 reject SNIPASTE_TIMEOUT。 */
-  private waitChild(child: SnipasteChildProcess): Promise<number> {
-    return new Promise<number>((resolve, reject) => {
+  private waitChild(child: SnipasteChildProcess): Promise<{ elapsedMs: number; exitCode: number | null }> {
+    return new Promise<{ elapsedMs: number; exitCode: number | null }>((resolve, reject) => {
       let settled = false;
       const startedAt = Date.now();
       const finish = (fn: () => void) => {
@@ -301,7 +306,7 @@ export class SnipasteScreenshotClient implements ScreenshotHelperClient {
         finish(() => reject(new Error("SNIPASTE_TIMEOUT")));
       }, this.options.maxInteractionMs ?? 10 * 60_000);
       child.on("error", (error) => finish(() => reject(new Error(`SNIPASTE_FAILED:${error.message}`))));
-      child.on("exit", () => finish(() => resolve(Date.now() - startedAt)));
+      child.on("exit", (code) => finish(() => resolve({ elapsedMs: Date.now() - startedAt, exitCode: code })));
     });
   }
 }
