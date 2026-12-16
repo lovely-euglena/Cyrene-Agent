@@ -132,13 +132,27 @@ describe("SnipasteScreenshotClient", () => {
     expect(calls.join("\n")).not.toContain("snip");
   });
 
-  it("行为探测兜底：unknown 版本 + CLI 进程秒退 + 剪贴板无变化 → SNIPASTE_CLI_UNSUPPORTED", async () => {
+  it("行为探测兜底：unknown 版本 + CLI 秒退非零退出 + 剪贴板无变化 → SNIPASTE_CLI_UNSUPPORTED", async () => {
     const { client } = createClient({
       readVersionImpl: () => null, // 版本读不出（unknown），启用秒退探测
       readClipboardPng: () => null, // 剪贴板始终无变化
+      spawnImpl: (_command, _args) => {
+        // 稳定版拒参形态：弹窗后秒退且退出码非零（!180 P1-1 的判别条件）
+        const child = createFakeChild();
+        setTimeout(() => child.emit("exit", 1), 0);
+        return child;
+      },
     });
-    // mock spawnImpl 秒退（工厂默认 setTimeout 0 退出）→ isQuickExit 命中
     await expect(client.start("clipboard-and-file", "chat-button")).rejects.toThrow("SNIPASTE_CLI_UNSUPPORTED");
+  });
+
+  it("Beta 转发秒退（exit 0）+ 选区耗时超轮询窗 → 保持取消语义，不误报 CLI 不支持（!180 P1-1）", async () => {
+    const { client } = createClient({
+      readVersionImpl: () => null,
+      readClipboardPng: () => null, // 用户选区超过轮询窗：剪贴板尚无变化
+      // 工厂默认 spawnImpl：setTimeout 0 退出且 emit("exit", 0)——Beta 转发形态
+    });
+    await expect(client.start("clipboard-and-file", "chat-button")).rejects.toThrow("SCREENSHOT_CANCELLED:user");
   });
 
   it("unknown 版本但非秒退（用户先选区再取消）保持 SCREENSHOT_CANCELLED 语义", async () => {
