@@ -323,7 +323,9 @@ export function ToolToggleSettingsPanel() {
         ) : (
           <>
             {groupedTools.map((section) => {
-              const collapsed = collapsedGroups.has(section.key);
+              // !188 P2-3：搜索词非空时强制展开含命中项的组——原实现折叠组整块
+              // 隐藏，搜只存在于已折叠组的工具时只见组头，易误判「没有匹配」
+              const collapsed = filter.trim() === "" && collapsedGroups.has(section.key);
               return (
                 <div key={section.key} className="tool-panel__group">
                   <button

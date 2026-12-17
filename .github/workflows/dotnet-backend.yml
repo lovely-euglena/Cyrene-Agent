@@ -63,7 +63,7 @@ jobs:
         run: |
           npm ci --registry=https://registry.npmmirror.com || npm install --registry=https://registry.npmmirror.com
           npx tsc -p tsconfig.main.json --noEmit
-          npx vitest run src/main/orchestrator/tools
+          npx vitest run src/main/orchestrator/tools src/shared
           npx vitest run src/main/sync src/pwa
           npx vitest run src/main/channels src/main/proactive
           npx tsx scripts/dual-track-diff.ts

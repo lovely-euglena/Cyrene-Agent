@@ -45,3 +45,15 @@ describe("tool-groups", () => {
     }
   });
 });
+
+
+describe("!188 P2-1 规则补齐", () => {
+  it("send_email 归邮件组（无 email_ 前缀的 exact 成员）", () => {
+    expect(groupOfTool("send_email")).toBe("email");
+  });
+  it("文件/git 工具归「系统与文件」（名实相符）", () => {
+    for (const id of ["read_file", "write_file", "list_dir", "apply_patch", "search_text", "git_status", "git_push"]) {
+      expect(groupOfTool(id), id).toBe("system");
+    }
+  });
+});
