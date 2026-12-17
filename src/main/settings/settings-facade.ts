@@ -50,8 +50,8 @@ import {
 
 const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
   assistantBubbleEnabled: false,
-    adblockEnabled: false,
-    adblockAllowlist: "",
+  adblockEnabled: false,
+  adblockAllowlist: "",
   plugins: {},
   pluginRuntimeEnabled: false,
   rememberWindowState: true,
