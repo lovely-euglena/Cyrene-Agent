@@ -393,6 +393,19 @@ const messageSanitizeSchema: SanitizeSchema = {
   protocols: {
     ...defaultSanitizeSchema.protocols,
     src: [...(defaultSanitizeSchema.protocols?.src ?? ["http", "https"]), "local-sticker", "moment-media", "local-font", "data"],
+    // !193 P2-3：对齐 streamdown 2.6 内置 schema（chunk-YOKDWASO 实证）——
+    // 其默认在 rehype-sanitize defaultSchema 之上追加 tel/streamdown 链接协议，
+    // 直接基于 defaultSchema 会把 tel: 链接剥掉。
+    href: [...(defaultSanitizeSchema.protocols?.href ?? ["http", "https", "mailto"]), "tel", "streamdown"],
+  },
+  // !193 P2-3：同上——streamdown 默认 clobberPrefix 为空（GFM footnote 的
+  // href="#fn-1" 与 id 锚点匹配；回到 defaultSchema 的 "user-content-" 前缀会断链）
+  clobberPrefix: "",
+  attributes: {
+    ...defaultSanitizeSchema.attributes,
+    // !193 P2-3：同上——metastring 是 rehype-metastring 插件写到 code 上的
+    // 属性（streamdown 内置 jn 插件 hProperties.metastring），不保留会被剥
+    code: [...((defaultSanitizeSchema.attributes?.code as string[] | undefined) ?? []), "metastring"],
   },
 };
 const sanitizeWithMessageSchema: Pluggable = [rehypeSanitize, messageSanitizeSchema];

@@ -24,12 +24,19 @@ async function patchSecurity(patch: Record<string, unknown>, statusEl: HTMLEleme
     await window.settings?.saveGeneral(patch);
     showStatus(statusEl, t("panel.security.status.applied"), true);
   } catch {
-    showStatus(statusEl, t("panel.security.status.applying"));
+    // !193 P2-1：原 catch 分支把失败也显示成「应用中」——改用失败文案
+    showStatus(statusEl, t("panel.security.status.failed"));
   }
 }
 
 /** 初始化安全分区：拉取当前值填充控件并挂事件。settings.ts 切到该分区时调用。 */
+let securityPanelInitialized = false;
+
 export function initSecurityPanel(): void {
+  // !193 P2-1：幂等守卫——settings.ts 每次切到安全分区都会调用，原实现重复
+  // addEventListener 累积多份 change/click/keydown 监听（一次操作触发多次 saveGeneral）
+  if (securityPanelInitialized) return;
+  securityPanelInitialized = true;
   const blockToggle = document.getElementById("security-block-remote-image") as HTMLInputElement | null;
   const fileToggle = document.getElementById("security-allow-file-image") as HTMLInputElement | null;
   const listEl = document.getElementById("security-whitelist-list");
