@@ -1455,7 +1455,6 @@ export function ChatMessageList({
   const containerRef = useRef<HTMLDivElement>(null);
   // 纯距离判定（底部按钮可见性）；跟随意图由 followController 维护，两者分离：
   // 流式增高会把距离拉大，若用距离兼做跟随判定会在贴底瞬间跟丢（issue #175）
-  const isNearBottomRef = useRef(true);
   // 跟随意图镜像（布尔）：上滚锁 / 回底解 / 会话切换重置，供虚拟列表 stick 判定
   const followRef = useRef(true);
   const followController = useRef(createScrollFollowController()).current;
@@ -1477,7 +1476,6 @@ export function ChatMessageList({
     if (!el) return;
     const nearBottom = followController.onScroll(el);
     followRef.current = followController.isFollowing();
-    isNearBottomRef.current = nearBottom;
     onScrollToBottomVisibilityChange?.(!nearBottom);
   }, [followController, onScrollToBottomVisibilityChange]);
 
@@ -1520,7 +1518,6 @@ export function ChatMessageList({
     scrollToBottom("auto");
     // 内容渲染后再次兜底滚动
     const timer = window.setTimeout(() => scrollToBottom("auto"), 100);
-    isNearBottomRef.current = true;
     followController.reset();
     followRef.current = true;
     lastScrollHeightRef.current = 0;
@@ -1601,6 +1598,27 @@ export function ChatMessageList({
       followRef.current = followController.isFollowing();
     }
   }, [items, followController]);
+
+  // !191 P2-2：发送消息强制回底——autoScroll 关闭后，用户上滚（following=false）
+  // 期间发送的新用户消息会出现在视口下方、界面无反馈。识别「末尾新增用户消息」
+  // （发送动作的信号）→ reset 跟随 + 立即贴底。流式回复沿既有跟随链路走。
+  const lastUserMessageId = useMemo(() => {
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const item = items[i] as { role?: string; id?: string };
+      if (item?.role === "user") return item.id ?? null;
+    }
+    return null;
+  }, [items]);
+  const prevLastUserMessageIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = prevLastUserMessageIdRef.current;
+    prevLastUserMessageIdRef.current = lastUserMessageId;
+    if (lastUserMessageId !== null && lastUserMessageId !== prev) {
+      followController.reset();
+      followRef.current = true;
+      scrollToBottom("auto");
+    }
+  }, [lastUserMessageId, followController, scrollToBottom]);
 
   const shouldVirtualizeMessages = items.length > MESSAGE_VIRTUALIZATION_THRESHOLD;
   const fileLinkEnv = useMemo<FileLinkEnv>(
