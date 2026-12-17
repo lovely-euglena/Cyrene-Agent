@@ -108,3 +108,17 @@ describe("ConsentGrants 会话级语义（!193 P1-6）", () => {
     expect(c.sessionDomains()).toEqual([]);
   });
 });
+
+
+describe("协议斜杠归一（!193 P2-6：不再隐式依赖 rehype-harden）", () => {
+  it("单斜杠/无斜杠 https 写法按远程域名判定（拦截+同意放行都生效）", () => {
+    const input = { blockEnabled: true, fileImageAllowed: false, whitelist: [] as string[] };
+    const grants = createConsentGrants();
+    expect(judgeRemoteImage("https:/evil.example/a.png", input, grants)).toBe("blocked");
+    expect(judgeRemoteImage("https:evil.example/a.png", input, grants)).toBe("blocked");
+    grants.grantSession("evil.example");
+    expect(judgeRemoteImage("https:/evil.example/a.png", input, grants)).toBe("allowed");
+    // 白名单同理
+    expect(judgeRemoteImage("https:/ok.example/a.png", { ...input, whitelist: ["ok.example"] }, createConsentGrants())).toBe("allowed");
+  });
+});

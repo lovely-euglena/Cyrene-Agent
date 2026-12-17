@@ -32,7 +32,7 @@
   overflow-wrap: anywhere;
 }
 
-.cy-remote-image-guard__btns {
+.cy-remote-image-guard__actions {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;

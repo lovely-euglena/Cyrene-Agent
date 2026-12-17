@@ -40,9 +40,13 @@ export function judgeRemoteImage(src: string, input: RemoteImagePolicyInput, gra
   // data:image/ 在 isLocalProtocol 已放行；其余非 http(s) 一律拦截。
   // data:image/ 内联数据无外呼风险，放行（相对路径拦截的显式例外）
   if (src.startsWith("data:image/")) return "allowed";
-  if (!/^https?:\/\//i.test(src)) return "blocked";
+  // !193 P2-6：斜杠归一——`https:/evil.com`/`https:evil.com` 这类单斜杠/无斜杠写法
+  // 不匹配下方双斜杠正则；当前没成为绕过是靠 rehype-harden 先归一了 src（隐式依赖，
+  // harden 配置/顺序变化或新增其他图片入口就失效）。此处显式归一，不再依赖上游。
+  const normalized = src.replace(/^(https?):\/*/i, "$1://");
+  if (!/^https?:\/\//i.test(normalized)) return "blocked";
   if (!input.blockEnabled) return "allowed";
-  const domain = extractDomain(src);
+  const domain = extractDomain(normalized);
   if (input.whitelist.includes(domain)) return "allowed";
   if (grants.isGranted(src, domain)) return "allowed";
   return "blocked";
