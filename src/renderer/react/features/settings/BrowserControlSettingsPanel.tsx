@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Popconfirm } from "antd";
-import { Shield } from "lucide-react";
 import { SettingsSwitch } from "../../components/ui/SettingsControls";
-import { Cookie, Globe } from "lucide-react";
+import { Cookie, Globe, Shield } from "lucide-react";
 import { useTranslation } from "../../i18n";
 import { Card } from "../../components/ui/Card";
 import "./BrowserControlSettingsPanel.css";
@@ -12,7 +11,9 @@ export function BrowserControlSettingsPanel() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<"cleared" | "failed" | "">("");
   // 广告拦截设置（#143）：enabled 开关 + 白名单（逗号/换行分隔域名）
-  const [adblockEnabled, setAdblockEnabled] = useState(true);
+  // !189 P2-1：初始值对齐后端默认（关）——原 useState(true) 让开关初始显示「开」，
+  // getGeneral 失败时会一直显示开（与实际生效值相反）
+  const [adblockEnabled, setAdblockEnabled] = useState(false);
   const [allowlistText, setAllowlistText] = useState("");
   const [adblockLoaded, setAdblockLoaded] = useState(false);
   const [adblockSaving, setAdblockSaving] = useState(false);
@@ -21,7 +22,7 @@ export function BrowserControlSettingsPanel() {
     if (!window.settings || adblockLoaded) return;
     void window.settings.getGeneral().then((general) => {
       const raw = general as { adblockEnabled?: boolean; adblockAllowlist?: string };
-      setAdblockEnabled(raw.adblockEnabled !== false);
+      setAdblockEnabled(raw.adblockEnabled === true);
       setAllowlistText(raw.adblockAllowlist ?? "");
       setAdblockLoaded(true);
     }).catch(() => undefined);
@@ -92,7 +93,7 @@ export function BrowserControlSettingsPanel() {
             <SettingsSwitch
               ariaLabel={t("settingsPage.browserControl.adblockTitle")}
               checked={adblockEnabled}
-              disabled={adblockSaving}
+              disabled={adblockSaving || !adblockLoaded}
               onChange={(checked) => void saveAdblock(checked, allowlistText)}
             />
           </div>
@@ -106,7 +107,7 @@ export function BrowserControlSettingsPanel() {
                 className="cy-settings-input"
                 value={allowlistText}
                 placeholder={t("settingsPage.browserControl.adblockAllowlistPlaceholder")}
-                disabled={adblockSaving}
+                disabled={adblockSaving || !adblockLoaded}
                 onChange={(event) => setAllowlistText(event.target.value)}
               />
               <Button

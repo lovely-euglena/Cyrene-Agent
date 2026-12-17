@@ -240,7 +240,7 @@ import { pickAndSaveUserAvatar } from "../memory/user-avatar";
 import { createExamPaperStore } from "../learn/exam-paper-store";
 import { FiltersEngine } from "@ghostery/adblocker";
 import { ElectronBlocker } from "@ghostery/adblocker-electron";
-import { initAdblock, loadAdblockConfig, type AdblockDeps, type AdblockEngine, type AdblockCaching } from "../browser/adblock-service";
+import { initAdblock, loadAdblockConfig, type AdblockDeps, type AdblockEngine } from "../browser/adblock-service";
 import { createExamDraftStore } from "../learn/exam-draft";
 import { registerExamPaperIpc } from "../learn/exam-paper-ipc";
 import { registerLearnExamPageIpc } from "../learn/exam-page-ipc";

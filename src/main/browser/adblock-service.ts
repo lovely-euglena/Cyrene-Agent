@@ -81,7 +81,7 @@ export function buildAllowlistRulesText(allowlist: readonly string[]): string {
     .join("\n");
 }
 
-/** host 是否命中白名单（精确或父域）：用于设置页即时校验与测试。 */
+/** 域名白名单命中判定（引擎装配例外规则与测试锚定用；设置页保存的是原始行文本，不做即时校验） */
 export function isAllowlisted(host: string, allowlist: readonly string[]): boolean {
   const h = host.toLowerCase().replace(/\.+$/, "");
   if (!h) return false;
