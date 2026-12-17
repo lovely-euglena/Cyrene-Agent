@@ -870,9 +870,6 @@ describe("chats store", () => {
     // 旧会话无 lastOpenedAt（向后兼容缺省）
     expect(getSessionRecord(session.id)?.lastOpenedAt).toBeUndefined();
 
-    // 手动把 updatedAt 拨回过去，模拟"三天前的会话"
-    const stale = { ...before, updatedAt: Date.now() - 3 * 24 * 3600_000 } as typeof before;
-    const mod = await import("./chats-store");
     // 直接经 touch 校验两个时间戳的独立性
     const meta = touchSessionOpened(session.id);
     expect(meta).not.toBeNull();
@@ -889,9 +886,16 @@ describe("chats store", () => {
 
     const first = touchSessionOpened(session.id);
     expect(first).not.toBeNull();
-    // 立即第二次：1s 窗口内，返回 meta 但不写盘（幂等返回当前值）
-    const second = touchSessionOpened(session.id);
-    expect(second?.lastOpenedAt).toBe(first?.lastOpenedAt);
+    // !199 P2-2：断言「不写盘」本体（原只比较返回值，强度不符）——
+    // spy fs.writeFileSync 计数：第二次 touch 在 1s 窗口内不得产生任何写调用
+    const writeSpy = vi.spyOn(fs, "writeFileSync");
+    try {
+      const second = touchSessionOpened(session.id);
+      expect(second?.lastOpenedAt).toBe(first?.lastOpenedAt);
+      expect(writeSpy).not.toHaveBeenCalled();
+    } finally {
+      writeSpy.mockRestore();
+    }
   });
 
   it("touchSessionOpened 未知会话返回 null", async () => {
