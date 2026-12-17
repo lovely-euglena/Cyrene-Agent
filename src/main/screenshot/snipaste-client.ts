@@ -50,7 +50,7 @@ export interface SnipasteClientOptions {
   writeFileImpl?: (filePath: string, data: Buffer) => Promise<void>;
   sleepImpl?: (ms: number) => Promise<void>;
   platform?: NodeJS.Platform;
-  /** 读 exe 版本字符串（测试注入用；默认 electron app.getFileVersion）。 */
+  /** 读 exe 版本字符串（测试注入用；默认 PowerShell FileVersionInfo——见 snipaste-cli-support.ts defaultReadVersion）。 */
   readVersionImpl?: (executable: string) => string | null;
   now?: () => number;
   createRequestId?: () => string;

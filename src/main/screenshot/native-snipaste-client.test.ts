@@ -103,6 +103,16 @@ describe("NativeSnipasteCaptureClient", () => {
     await expect(client.start("clipboard-and-file", "chat-button")).rejects.toThrow("SCREENSHOT_CANCELLED:user");
   });
 
+  it("CLI 不支持（!180 P2-2：native 通道错误码端到端）：透传 SNIPASTE_CLI_UNSUPPORTED", async () => {
+    const { client } = createClient({
+      respond: (child) => {
+        child.emitStdout('{"ok":false,"error":"SNIPASTE_CLI_UNSUPPORTED","message":"命令行参数错误"}\n');
+        child.emitExit(1);
+      },
+    });
+    await expect(client.start("clipboard-and-file", "chat-button")).rejects.toThrow("SNIPASTE_CLI_UNSUPPORTED");
+  });
+
   it("未检测到 Snipaste：透传错误码", async () => {
     const { client } = createClient({
       respond: (child) => {
