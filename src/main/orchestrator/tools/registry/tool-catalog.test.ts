@@ -108,3 +108,30 @@ describe("buildToolCatalog", () => {
     expect(idxC).toBeGreaterThan(idxB);
   });
 });
+
+
+describe("分组目录（#187 验收：分组结构可见，!188 P2-2 快照）", () => {
+  it("组头/组序/组内序快照——结构与 shared 规则表一致", () => {
+    const tools = [
+      makeTool({ id: "web_search", description: "搜索", risk: "network" }),
+      makeTool({ id: "run_shell", description: "跑命令", risk: "high" }),
+      makeTool({ id: "read_file", description: "读文件", risk: "low" }),
+      makeTool({ id: "music_play", description: "放歌", risk: "low" }),
+      makeTool({ id: "send_email", description: "发邮件", risk: "network" }),
+      makeTool({ id: "mystery_tool", description: "未知", risk: "low" }),
+    ];
+    const out = buildToolCatalog(tools);
+    // 组头带计数
+    expect(out).toContain("## 音乐（1）");
+    expect(out).toContain("## 邮件（1）");
+    expect(out).toContain("## 系统与文件（2）"); // run_shell + read_file（P2-1 补齐）
+    expect(out).toContain("## 网络与抓取（1）");
+    expect(out).toContain("## 其他（1）"); // mystery_tool 兜底
+    // 组序 = 规则表定义序（music 在 email 前、network 在 system 前、other 恒最后）
+    const order = ["## 音乐", "## 邮件", "## 网络与抓取", "## 系统与文件", "## 其他"].map(
+      (h) => out.indexOf(h),
+    );
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+});

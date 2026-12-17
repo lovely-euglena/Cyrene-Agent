@@ -35,9 +35,12 @@ const TOOL_GROUP_RULES: ReadonlyArray<{ key: ToolGroupKey; exact?: ReadonlySet<s
   { key: "storage", prefix: ["cloud_"] },
   { key: "memory", exact: new Set(["user_memory", "read_memory", "write_memory", "recall_history"]) },
   { key: "knowledge", prefix: ["wiki_", "knowledge_"] },
-  { key: "email", prefix: ["email_"] },
+  // !188 P2-1：send_email 不带 email_ 前缀，exact 补入（bot 点名漏组）
+  { key: "email", prefix: ["email_"], exact: new Set(["send_email"]) },
   { key: "network", exact: new Set(["web_search", "fetch_url", "download_file", "read_image_url", "weather"]) },
-  { key: "system", exact: new Set(["run_shell", "shell_job", "ocr_image", "clipboard", "calculator", "now", "install_mcp_server", "run_verification"]) },
+  // !188 P2-1：文件/git 工具（harness 内置，不经 registry）补入——原组名「系统与文件」
+  // 实际只有 shell 类，名实不符；模型侧目录大头落「其他」削弱分组拓扑。
+  { key: "system", prefix: ["git_"], exact: new Set(["run_shell", "shell_job", "ocr_image", "clipboard", "calculator", "now", "install_mcp_server", "run_verification", "read_file", "write_file", "list_dir", "apply_patch", "search_text"]) },
 ];
 
 /** 工具 id → 组。规则表唯一出口，两端不各写一份。 */

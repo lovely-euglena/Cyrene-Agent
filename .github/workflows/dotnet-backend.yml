@@ -205,7 +205,7 @@ jobs:
           # 给 npx 准备 node_modules：根目录无 npm 锁，npm ci 失败时回退 npm install。
           npm ci --registry=https://registry.npmmirror.com || npm install --registry=https://registry.npmmirror.com
           npx tsc -p tsconfig.main.json --noEmit 2>&1 | tee artifacts/ci-logs/tsc.log
-          npx vitest run src/main/orchestrator/tools 2>&1 | tee artifacts/ci-logs/vitest-tools.log
+          npx vitest run src/main/orchestrator/tools src/shared 2>&1 | tee artifacts/ci-logs/vitest-tools.log
           npx vitest run src/main/sync src/pwa 2>&1 | tee artifacts/ci-logs/vitest-sync-pwa.log
           npx vitest run src/main/channels src/main/proactive 2>&1 | tee artifacts/ci-logs/vitest-channels.log
           npx tsx scripts/dual-track-diff.ts 2>&1 | tee artifacts/ci-logs/dual-track.log
