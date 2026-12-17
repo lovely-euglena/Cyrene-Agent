@@ -17,6 +17,10 @@ const WIKI_TOOL_IDS = new Set(["wiki_search", "wiki_read_page"]);
 const KNOWLEDGE_TOOL_IDS = new Set(["knowledge_search", "knowledge_read"]);
 // 托管工具三组：未配置宿主/曲库时整组从 prompt 消失（#162 工具瘦身①）。
 // 判定全部走内存（host 进程句柄 / settings 缓存），禁止在 isToolAvailable 里做 IO。
+// 已知例外（!184 P2-3 实述）：music 组经 getMusicFolders() → loadGeneralSettings()，
+// settings 缓存未预热时首次调用会读一次 app-settings.json（之后走缓存）。
+// 启动期 settings 门面先于首轮 prompt 组装加载，实际窗口极小；如需绝对零 IO，
+// 后续把 music 判定改为注入快照（与 ssh/storage 组同构）。
 const SSH_TOOL_IDS = new Set(["ssh_profiles", "ssh_profile_save", "ssh_open", "ssh_exec", "ssh_close"]);
 const STORAGE_TOOL_IDS = new Set(["cloud_profiles", "cloud_profile_save", "cloud_read", "cloud_download", "cloud_upload", "cloud_manage"]);
 const MUSIC_TOOL_IDS = new Set(["music_library", "music_now_playing", "music_play", "music_manage"]);
@@ -40,7 +44,7 @@ export function restoreHostedToolConfiguredFromSettings(ssh: unknown, storage: u
 /** 测试注入（与 memory-mode 的 setMemoryMode 同模式）：覆盖三组托管工具的
  * 可用性判定，null=回到真实内存态。仅测试使用。 */
 let availabilityOverride: { ssh?: boolean; storage?: boolean; music?: boolean } | null = null;
-export function setHostedToolAvailabilityForTest(
+export function setHostedToolAvailabilityOverride(
   patch: { ssh?: boolean; storage?: boolean; music?: boolean } | null,
 ): void {
   availabilityOverride = patch;

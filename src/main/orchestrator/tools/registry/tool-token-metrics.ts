@@ -11,7 +11,7 @@
  *     需先 import built-in-tools 完成注册）
  */
 import { buildToolCatalog } from "./tool-catalog";
-import { toolRegistry, setHostedToolAvailabilityForTest } from "./tool-registry";
+import { toolRegistry, setHostedToolAvailabilityOverride } from "./tool-registry";
 
 export const TOKEN_MODES = ["chat", "code", "work"] as const;
 export type TokenMode = (typeof TOKEN_MODES)[number];
@@ -58,7 +58,7 @@ export function measureToolTokens(): ToolTokenRow[] {
   const rows: ToolTokenRow[] = [];
   try {
     for (const combo of ["default", "all-hosted"] as const) {
-      setHostedToolAvailabilityForTest(combo === "all-hosted" ? { ssh: true, storage: true, music: true } : null);
+      setHostedToolAvailabilityOverride(combo === "all-hosted" ? { ssh: true, storage: true, music: true } : null);
       for (const mode of TOKEN_MODES) {
         const tools = toolRegistry.getEnabledToolsForMode(mode);
         const catalog = buildToolCatalog(tools);
@@ -72,7 +72,7 @@ export function measureToolTokens(): ToolTokenRow[] {
       }
     }
   } finally {
-    setHostedToolAvailabilityForTest(null);
+    setHostedToolAvailabilityOverride(null);
   }
   return rows;
 }

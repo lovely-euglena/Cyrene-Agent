@@ -43,8 +43,10 @@ describe("tool token baseline gate（#164）", () => {
           failures.push(`${key} ${layer}: ${row[layer]} > 基线 ${base![layer]} × 1.05 = ${limit}（+${row[layer] - base![layer]}）`);
         }
       }
-      if (row.toolCount > Math.ceil(base!.toolCount * TOLERANCE)) {
-        failures.push(`${key} toolCount: ${row.toolCount} > 基线 ${base!.toolCount}（工具数量异常增长）`);
+      // !184 P2-2：工具数用精确值——5% 容差对 9 个工具算出 10，9→10 的增删
+      // 不会触发告警，与「工具数量异常增长」的防抖意图不符。token 才用容差。
+      if (row.toolCount !== base!.toolCount) {
+        failures.push(`${key} toolCount: ${row.toolCount} ≠ 基线 ${base!.toolCount}（工具数量变化——有意增删请同步 BASELINE 与 docs）`);
       }
     }
     if (failures.length > 0) {
