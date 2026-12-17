@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { toolRegistry, setHostedToolAvailabilityForTest } from "./tool-registry";
+import { toolRegistry, setHostedToolAvailabilityOverride } from "./tool-registry";
 // 副作用 import：built-in-tools 顶层完成全部注册（与 snapshot 测试同模式）
 import "../built-in-tools";
 
@@ -16,7 +16,7 @@ function visibleIds(): Set<string> {
   return new Set(toolRegistry.getEnabledTools().map((t) => t.id));
 }
 
-afterEach(() => setHostedToolAvailabilityForTest(null));
+afterEach(() => setHostedToolAvailabilityOverride(null));
 
 describe("hosted tool availability（#162）", () => {
   it("默认态（无宿主/无曲库）：三组工具全部不可见", () => {
@@ -27,21 +27,21 @@ describe("hosted tool availability（#162）", () => {
   });
 
   it("配置恢复：override 置真后整组回到目录，其他组仍隐藏", () => {
-    setHostedToolAvailabilityForTest({ ssh: true });
+    setHostedToolAvailabilityOverride({ ssh: true });
     const ids = visibleIds();
     for (const id of GROUPS.ssh) expect(ids.has(id), id).toBe(true);
     for (const id of [...GROUPS.storage, ...GROUPS.music]) expect(ids.has(id), id).toBe(false);
   });
 
   it("组内粒度：隐藏按组生效，组外工具不受影响（run_shell 仍在）", () => {
-    setHostedToolAvailabilityForTest(null);
+    setHostedToolAvailabilityOverride(null);
     const ids = visibleIds();
     expect(ids.has("run_shell")).toBe(true);
     expect(ids.has("ssh_exec")).toBe(false);
   });
 
   it("mode 过滤链同样生效（getEnabledToolsForMode 与总目录一致）", () => {
-    setHostedToolAvailabilityForTest({ storage: true });
+    setHostedToolAvailabilityOverride({ storage: true });
     const work = new Set(toolRegistry.getEnabledToolsForMode("work").map((t) => t.id));
     expect(work.has("cloud_profiles")).toBe(true);
     expect(work.has("ssh_exec")).toBe(false);
