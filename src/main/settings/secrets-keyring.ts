@@ -518,6 +518,9 @@ export function collectPlaintextKeys(
 /** general-settings 里走 vault 的字段（TTS/ASR；A5）。 */
 export const SECRET_GENERAL_FIELDS: Array<{ jsonField: string; vaultKey: string }> = [
   { jsonField: "ttsMinimaxKey", vaultKey: "tts:minimax" },
+  // !186 P2-3：搜索 key 纳入掩码/迁移（与既有 search*Key 同模式）
+  { jsonField: "searchDeepseekKey", vaultKey: "search:deepseek" },
+  { jsonField: "searchZhipuKey", vaultKey: "search:zhipu" },
   { jsonField: "ttsMimoKey", vaultKey: "tts:mimo" },
   { jsonField: "ttsMosslandKey", vaultKey: "tts:mossland" },
   { jsonField: "ttsCustomCloudApiKey", vaultKey: "tts:custom-cloud" },
