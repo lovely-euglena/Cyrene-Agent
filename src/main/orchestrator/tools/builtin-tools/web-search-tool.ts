@@ -19,6 +19,8 @@ import { nativeFirst, nativeToolHost } from "../native-tool-host";
 const SEARCH_TIMEOUT_MS = 20_000;
 /** native 轨看门狗：≥ C# 单请求超时（20s），避免长请求被误杀。 */
 const WEB_SEARCH_NATIVE_TIMEOUT_MS = 25_000;
+/** native 轨实际支持的搜索源（与 C# WebSearchTool.cs 的 switch 对齐）；其余引擎直接走 TS。 */
+const NATIVE_WEB_SEARCH_ENGINES: ReadonlySet<string> = new Set(["bocha", "tavily", "anySearch"]);
 
 /** 注入的搜索配置获取器。 */
 let searchEngineGetter: (() => string) | null = null;
@@ -421,7 +423,7 @@ export const webSearchTool: ToolDefinition = {
     "- 用户已经给了明确网址 -> 用 fetch_url\n" +
     "- 用户问本机文件 -> Read / Glob\n" +
     "- 能凭已有知识直接回答的简单问题\n\n" +
-    "参数：query（必填，搜索关键词）。",
+    "参数：query（必填，搜索关键词；支持 site:/lang:/after: 等搜索服务语法，按需透传）。",
   enabled: true,
   risk: "network",
   effectKind: "read" as const,
