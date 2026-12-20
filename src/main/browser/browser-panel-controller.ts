@@ -80,8 +80,10 @@ export function normalizeAddressInput(input: string, engine: BrowserSearchEngine
 
   // 自查补齐（issue #142）：localhost[:port] 是合法主机名（浏览器惯例）——
   // 必须在协议判定之前：否则 "localhost:" 会被通用协议正则误捕成显式协议头。
+  // 全量检查修复：默认按 http://（Chrome 同款惯例）——本地 dev 服务器多为 http，
+  // 强制 https 会直接连接失败；用户显式输入 https://localhost 仍走上面 direct 分支保留。
   const isLocalhost = /^localhost(?::\d+)?$/i.test(trimmed);
-  if (isLocalhost) return parseHttpUrl(`https://${trimmed}`);
+  if (isLocalhost) return parseHttpUrl(`http://${trimmed}`);
 
   const hasProtocol = /^[a-z][a-z\d+.-]*:/i.test(trimmed);
   if (hasProtocol) return null; // 显式协议但不支持——交给调用方报 unsupported_protocol
