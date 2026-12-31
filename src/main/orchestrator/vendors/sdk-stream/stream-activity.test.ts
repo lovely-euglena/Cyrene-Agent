@@ -207,6 +207,19 @@ describe("收到响应数据即重置空闲计时", () => {
     expect(await run.outcome).toMatchObject({ error: { code: "E_MODEL_REQUEST_TIMEOUT" } });
   });
 
+  it("无可见输出的纯保活最多续 idle×8，超过后判空闲超时（审查 !136 P1-3）", async () => {
+    // idle=100ms → 纯保活上限 800ms；持续保活但不产出可见 delta：
+    // 800ms 内保活可续命，之后不再重置 → idle 超时触发失败
+    installNetwork(fixtures[1]!, { complete: false });
+    const run = startRequest(fixtures[1]!, { idleTimeoutMs: 100 });
+    await vi.advanceTimersByTimeAsync(500); // 上限内：保活续命，请求仍挂起
+    let settled = false;
+    void run.outcome.then(() => { settled = true; });
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(600); // 越过 800ms 上限 + 一个 idle 周期
+    expect(await run.outcome).toMatchObject({ error: { code: "E_MODEL_REQUEST_TIMEOUT" } });
+  });
+
   it("持续保活期间用户取消仍然立即中断", async () => {
     const controller = new AbortController();
     const requests = installNetwork(fixtures[1]!, { complete: false });

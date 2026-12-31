@@ -86,8 +86,15 @@ export async function runModelRequestWithRetry<T>(
       const controller = new AbortController();
       let idleTimer: ReturnType<typeof setTimeout> | undefined;
       let idleTimedOut = false;
+      // 纯保活上限（审查 !136 P1-3）：无可见输出的保活最多续 idle×8——防供应商/代理
+      // 只发 `: ping` 不出数据时空闲计时被无限重置（Harness 无整轮时钟，此前只能等
+      // 用户取消）。可见输出（delta）重新起算；上限触发后不再重置，让 idle 自然超时
+      // 走失败重试。8 倍 = 60s idle 下 8 分钟纯保活判死，长思考（有推理 delta）不受影响。
+      const keepaliveCeilingMs = options.idleTimeoutMs > 0 ? options.idleTimeoutMs * 8 : 0;
+      let lastProgressAt = Date.now();
       const onCallerAbort = () => controller.abort();
       const resetIdleTimer = () => {
+        if (keepaliveCeilingMs > 0 && Date.now() - lastProgressAt >= keepaliveCeilingMs) return;
         if (idleTimer !== undefined) clearTimeout(idleTimer);
         if (options.idleTimeoutMs > 0) {
           idleTimer = setTimeout(() => {
@@ -99,6 +106,7 @@ export async function runModelRequestWithRetry<T>(
       const onStreamActivity = () => resetIdleTimer();
       const onVisibleDelta = () => {
         visibleOutput = true;
+        lastProgressAt = Date.now();
         onStreamActivity();
         clearStatus();
       };

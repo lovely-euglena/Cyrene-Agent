@@ -273,4 +273,17 @@ describe("CHAT_INGEST_FILES 形态兼容（!136 复审 P0）", () => {
     expect(await handler({} as never, [])).toEqual([]);
     expect(await handler({} as never, "not-array")).toEqual([]);
   });
+
+  it("mime 兜底：无扩展名文件 + image/png → kind image（审查 P1-1 回归锁）", async () => {
+    const { registerChatUiIpc } = await import("./chat-ui-ipc");
+    registerChatUiIpc({
+      live2dWindowLifecycle: { getDiagnostics: () => ({}) },
+      windowManager: null,
+    });
+    const handler = mocks.handlers.get(IPC.CHAT_INGEST_FILES);
+    // 文件名无扩展名——仅靠 mime 判定图片；mime 丢失时会被判 document/unsupported
+    const result = await handler({} as never, [{ path: "/tmp/paste-noext", mime: "image/png" }]);
+    expect(result).toHaveLength(1);
+    expect((result[0] as { kind: string }).kind).toBe("image");
+  });
 });

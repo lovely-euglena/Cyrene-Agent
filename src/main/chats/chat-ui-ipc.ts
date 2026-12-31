@@ -174,20 +174,24 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
     // !136 复审 P0 修复：preload（ingestDroppedFiles）发送的是 {path, mime} 对象数组，
     // 原实现只收 string[]——整个数组被过滤为空返回 []，Windows 粘贴非图片文件
     // （PDF/文本/压缩包）静默无附件。对齐上游 origin/origin e18c9759 的形态兼容：
-    // string 与 {path, mime} 对象都接受（mime 当前仅透传不参与描述，保留给后续按类型分流）。
+    // string 与 {path, mime} 对象都接受。审查修复（P1-1）：mime 透传给
+    // describePendingAttachment 兜底——无扩展名/异常扩展名图片（渲染端按 File.type
+    // 已生成预览）此前被判 document/unsupported，附件 kind 与预览不一致。
     const list = Array.isArray(paths)
-      ? paths.flatMap((entry): Array<{ path: string }> => {
+      ? paths.flatMap((entry): Array<{ path: string; mime?: string }> => {
         if (typeof entry === "string") return [{ path: entry }];
         if (entry && typeof entry === "object" && typeof (entry as { path?: unknown }).path === "string") {
           const path = (entry as { path: string }).path;
-          return path ? [{ path }] : [];
+          const rawMime = (entry as { mime?: unknown }).mime;
+          const mime = typeof rawMime === "string" && rawMime.trim() ? rawMime.trim() : undefined;
+          return path ? [{ path, mime }] : [];
         }
         return [];
       })
       : [];
     if (list.length === 0) return [];
     try {
-      return list.map(({ path: filePath }) => describePendingAttachment(filePath));
+      return list.map(({ path: filePath, mime }) => describePendingAttachment(filePath, mime));
     } catch (err: any) {
       console.error("[Cyrene] ingestFiles ERROR:", err?.message || err);
       return [];
