@@ -84,6 +84,9 @@ export interface GeneralSettings extends ChatAppearanceSettings {
   tasksVisible: boolean;
   /** 提醒中心音效总开关：关闭后所有 toast 静音，弹窗行为不受影响。 */
   toastSoundEnabled: boolean;
+  /** issue #226：设置页未保存守卫（默认开）——审查修复（!235 P0-2）：此前未进主进程
+   * 设置模型，设置页开关无法持久化（getGeneral 恒 undefined）。 */
+  unsavedGuardEnabled: boolean;
   launchAtLogin: boolean;
   /** 界面语言：已支持中文、英文、日文，其余语言待翻译补齐后开放。 */
   language: UiLanguage;

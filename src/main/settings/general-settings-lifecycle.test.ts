@@ -129,3 +129,11 @@ describe("general settings window lifecycle", () => {
     );
   });
 });
+
+// 审查修复（!235 P0-2）：unsavedGuardEnabled 进设置模型——缺省开、显式关可持久化、非法值回落
+it("unsavedGuardEnabled 缺省开，显式 false 持久化，非法值回落默认", async () => {
+  const { normalizeGeneralSettings } = await import("./settings-facade");
+  expect(normalizeGeneralSettings({} as never).unsavedGuardEnabled).toBe(true);
+  expect(normalizeGeneralSettings({ unsavedGuardEnabled: false } as never).unsavedGuardEnabled).toBe(false);
+  expect(normalizeGeneralSettings({ unsavedGuardEnabled: "yes" } as never).unsavedGuardEnabled).toBe(true);
+});

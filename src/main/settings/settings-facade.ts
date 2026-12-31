@@ -69,6 +69,7 @@ const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
   petVisible: true,
   petZoom: 1,
   toastSoundEnabled: true,
+  unsavedGuardEnabled: true,
   launchAtLogin: false,
   language: "zh-CN",
   uiTheme: "pearl-white",
@@ -309,6 +310,10 @@ export function normalizeGeneralSettings(
     toastSoundEnabled: input?.toastSoundEnabled === undefined
       ? DEFAULT_GENERAL_SETTINGS.toastSoundEnabled
       : Boolean(input.toastSoundEnabled),
+    // issue #226：未保存守卫（缺省开；非法值回落默认）
+    unsavedGuardEnabled: input?.unsavedGuardEnabled === undefined
+      ? DEFAULT_GENERAL_SETTINGS.unsavedGuardEnabled
+      : Boolean(input.unsavedGuardEnabled),
     launchAtLogin: Boolean(input?.launchAtLogin),
     // 界面语言只认已翻译完成的语种，非法值（含旧配置的 ja/ko）一律回落中文
     language: normalizeUiLanguage(input?.language),
