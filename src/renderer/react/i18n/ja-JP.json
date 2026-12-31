@@ -98,6 +98,14 @@
     }
   },
   "chatPage": {
+    "shellJobTerminal": {
+      "done": "完了",
+      "exited": "終了（exitCode={{exitCode}}）",
+      "stopped": "停止されました",
+      "timedOut": "タイムアウト",
+      "failed": "失敗",
+      "notice": "バックグラウンドタスク {{command}} {{status}}（{{jobId}}）——結果が必要なら私に確認してください"
+    },
     "scrollToBottom": "一番下までスクロール",
     "screenshotAttachmentName": "スクリーンショット_{{ts}}.png",
     "pastedImageAttachmentName": "貼り付け画像_{{ts}}.png",

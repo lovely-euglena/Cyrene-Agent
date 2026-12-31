@@ -1682,10 +1682,14 @@ createTray: (input) => {
         phase: "stopExternalConsumers",
         dispose: async () => { await syncService.stop(); },
       });
-      // 后台 Shell 终态通知（#182）：退出时先停派发，再清理 Shell 与数据库
+      // 后台 Shell 终态通知（#182）：退出时先停派发，再清理 Shell 与数据库。
+      // 审查修复（P1-2）：原注册在 stopExternalConsumers 阶段（排在
+      // stopProducers/stopActiveWork 之后），而 before-quit 会同步
+      // disposeAllShellJobs → settleJob → 终态派发——派发先于停派发，护栏落空。
+      // 移到 quiesce（最先执行）确保任何终态派发前服务已停。
       shutdown.register({
         id: "shell-wake",
-        phase: "stopExternalConsumers",
+        phase: "quiesce",
         dispose: async () => { shellWake?.dispose(); shellWake = null; },
       });
       return startCore({

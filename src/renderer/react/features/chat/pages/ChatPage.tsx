@@ -448,14 +448,18 @@ export function ChatPage({ onOpenSettings, scheduledTasksNavigation = 0 }: { onO
     if (!api) return;
     const off = api.onTerminal((event) => {
       if (interactionBusyRef.current) return; // 运行中不打扰：下轮对话 shell_job 可查
-      const statusText = event.status === "exited" && event.exitCode === 0
-        ? "已完成"
+      // 审查修复（P1-3）：三语化——此前硬编码中文，非中文用户看到中文
+      const statusKey = event.status === "exited" && event.exitCode === 0
+        ? "chatPage.shellJobTerminal.done"
         : event.status === "exited"
-          ? `已退出（exitCode=${event.exitCode}）`
-          : event.status === "stopped" ? "已被终止" : event.status === "timed_out" ? "已超时" : "已失败";
+          ? "chatPage.shellJobTerminal.exited"
+          : event.status === "stopped" ? "chatPage.shellJobTerminal.stopped"
+            : event.status === "timed_out" ? "chatPage.shellJobTerminal.timedOut"
+              : "chatPage.shellJobTerminal.failed";
+      const statusText = t(statusKey, event.status === "exited" && event.exitCode !== 0 ? { exitCode: event.exitCode ?? "?" } : {});
       feedback.notice({
         tone: event.status === "exited" && event.exitCode === 0 ? "info" : "error",
-        message: `后台任务 ${event.command} ${statusText}（${event.jobId}）——需要结果的话，直接让我查看即可`,
+        message: t("chatPage.shellJobTerminal.notice", { command: event.command, status: statusText, jobId: event.jobId }),
       });
     });
     return off;
