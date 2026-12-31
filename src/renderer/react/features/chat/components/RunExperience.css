@@ -544,7 +544,10 @@
   border-radius: 10px;
   background: var(--rb-surface-elevated);
   box-shadow: var(--rb-shadow-card);
-  overflow: hidden;
+  /* 审查修复：overflow 简写会重置前面的 overflow-y:auto（层叠覆盖）——改为
+     x 轴裁切、y 轴滚动，超长文件列表整卡可滚（#151 验收「内部可滚动」）。 */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .cy-file-change-card__summary {
