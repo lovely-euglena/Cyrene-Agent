@@ -55,9 +55,17 @@ export function resolveToolImageDelivery(settings: ImageRouteSettings): ToolImag
   const route = resolveImageRoute("tool", settings);
   if (route.mode === "caption") return { mode: "caption", config: route.config };
   if (route.mode === "reject") return { mode: "reject", reason: route.reason };
-  // 穷尽守卫（审查 !149 P1）：多模态 + DIRECT_UNSUPPORTED transport（responses）会走到这里——
-  // resolveImageRoute 不感知 transport 约束仍返回 direct，但 responses 的 tool output 是纯文本
-  // 字段、图片直发必 400（此前该场景直发漏出且降级链不可达）。按人话拒绝并指路。
+  // 穷尽守卫（审查 !149 P1 + !230 P1-2）：多模态 + DIRECT_UNSUPPORTED transport（responses）
+  // 会走到这里——resolveImageRoute 不感知 transport 约束仍返回 direct，但 responses 的
+  // tool output 是纯文本字段、图片直发必 400。已配独立视觉模型 → 转述（与
+  // resolveCaptionVisionConfig 的「多模态+Anthropic 优先独立 VLM」口径一致）；未配 → 人话拒绝。
+  const fallbackVision = settings.vision;
+  if (fallbackVision?.baseUrl && fallbackVision.apiKey && fallbackVision.model) {
+    return {
+      mode: "caption",
+      config: { baseUrl: fallbackVision.baseUrl, apiKey: fallbackVision.apiKey, model: fallbackVision.model },
+    };
+  }
   return {
     mode: "reject",
     reason:
