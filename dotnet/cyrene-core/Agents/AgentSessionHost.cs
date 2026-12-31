@@ -206,6 +206,16 @@ internal sealed class AgentSessionHost
         var pending = new ConcurrentDictionary<string, Func<JsonElement, (string Outcome, string SessionId)>>();
 
         void Send(object frame) => ToolHost.WriteFrame(stdout, ioLock, frame);
+
+        // 审查修复（!217 P0-1）：通知协议帧——sink 是进程内对象（--agent-host 子进程无托盘时
+        // 为 null），终态通知同时经 stdout 协议帧发给 Electron 主进程（agent-process-manager
+        // 的 routeFrame 路由到系统通知）。kind 语义与 AgentNotificationDispatcher 对齐。
+        void SendNotificationFrame(string outcome)
+        {
+            if (!CyreneNative.Notifications.AgentNotificationDispatcher.TryMapOutcome(outcome, out var kind)) return;
+            var (title, body) = CyreneNative.Notifications.AgentNotificationDispatcher.DefaultText(kind);
+            Send(new { op = "notification", kind = kind.ToString(), title, body });
+        }
         Send(new { op = "ready" });
 
         using var stdin = Console.OpenStandardInput();
@@ -301,12 +311,16 @@ internal sealed class AgentSessionHost
                                     Send(new { op = "result", callId, ok = true, data = new { state = outcome, denied = true } });
                                     // done_denied 是硬终态值得通知；idle_denied 静默（可续步）
                                     CyreneNative.Notifications.AgentNotificationDispatcher.DispatchOutcome(notificationSink, outcome);
+                                    SendNotificationFrame(outcome);
                                 }
                                 else
                                 {
                                     Send(new { op = "result", callId, ok = true, data = new { state = outcome } });
                                     // issue #153：.NET 版通知后端——终态意图经 sink 吐给宿主平台
                                     CyreneNative.Notifications.AgentNotificationDispatcher.DispatchOutcome(notificationSink, outcome);
+                                    // 审查修复（!217 P0-1）：sink 是进程内对象，--agent-host 子进程
+                                    // 无托盘——同时发协议帧，由读 stdout 的 Electron 主进程展示系统通知
+                                    SendNotificationFrame(outcome);
                                 }
                             }
                             else
@@ -315,10 +329,17 @@ internal sealed class AgentSessionHost
                                 var sid = root.TryGetProperty("sessionId", out var sidEl) ? sidEl.GetString() : null;
                                 if (sid is not null) host.MarkFailed(sid, err ?? "llm 失败");
                                 Send(new { op = "result", callId, ok = false, error = err });
-                                // issue #153：llm 失败终态同样通知
+                                // issue #153：llm 失败终态同样通知（sink + 协议帧双出口）
                                 notificationSink?.Show(CyreneNative.Notifications.NotificationKind.TaskFailed,
                                     CyreneNative.Notifications.AgentNotificationDispatcher.DefaultText(CyreneNative.Notifications.NotificationKind.TaskFailed).Title,
                                     CyreneNative.Notifications.AgentNotificationDispatcher.DefaultText(CyreneNative.Notifications.NotificationKind.TaskFailed).Body);
+                                Send(new
+                                {
+                                    op = "notification",
+                                    kind = "task_failed",
+                                    title = CyreneNative.Notifications.AgentNotificationDispatcher.DefaultText(CyreneNative.Notifications.NotificationKind.TaskFailed).Title,
+                                    body = CyreneNative.Notifications.AgentNotificationDispatcher.DefaultText(CyreneNative.Notifications.NotificationKind.TaskFailed).Body,
+                                });
                             }
                         }
                         break;

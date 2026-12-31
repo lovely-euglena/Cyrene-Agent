@@ -1,3 +1,4 @@
+import { BrowserWindow } from "electron";
 /**
  * AgentProcessManager——多 Agent 会话宿主客户端（agent-host 轨，P1 闭环）。
  *
@@ -112,6 +113,19 @@ export class AgentProcessManager {
   /** host → Electron 的帧分发。 */
   private async routeFrame(frame: Record<string, unknown>): Promise<void> {
     switch (frame.op) {
+      // 审查修复（!217 P0-1）：.NET 通知协议帧 → 系统通知。agent-host 子进程无托盘
+      // （sink=null），终态通知经 stdout 帧到此展示；前台聚焦静默与 Electron 侧
+      // notifyAgentEvent 同口径。
+      case "notification": {
+        const { Notification } = await import("electron");
+        if (!Notification.isSupported()) break;
+        const focused = BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w.isFocused());
+        if (focused) break; // 前台聚焦不打扰
+        const title = typeof frame.title === "string" ? frame.title : "Cyrene";
+        const body = typeof frame.body === "string" ? frame.body : "";
+        new Notification({ title, body, timeoutType: "default" }).show();
+        break;
+      }
       case "llm_request": {
         const callId = String(frame.callId ?? "");
         const session = frame.session as { messages?: ChatMessage[]; config?: unknown } | undefined;
