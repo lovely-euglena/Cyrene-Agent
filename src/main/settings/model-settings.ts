@@ -6,7 +6,7 @@ import { foldReasoning, normalizeReasoningPreference, type ReasoningPreference }
 import { normalizeManualReasoningConfig, type ManualReasoningConfig } from "../../shared/manual-reasoning";
 import type { StickerSize } from "../../shared/sticker-types";
 import { getSettingsPath } from "../settings-store";
-import { normalizeModelPricing, type ModelPricing } from "../../shared/pricing/model-pricing";
+import { normalizeModelPricing, type ModelPricing, type ResolvedPricing } from "../../shared/pricing/model-pricing";
 import {
   applyKeyringToModelSettings,
   getSecret,
@@ -75,7 +75,7 @@ export interface ProviderProfile {
     contextWindowTokens?: number;
     manualReasoning?: ManualReasoningConfig;
     /** 模型单价（issue #209，成本统计 #212 消费）。手动编辑层 = 三层叠加最高优先。 */
-    pricing?: ModelPricing;
+    pricing?: ResolvedPricing;
   }>;
   apiKey: string;
   displayName?: string;

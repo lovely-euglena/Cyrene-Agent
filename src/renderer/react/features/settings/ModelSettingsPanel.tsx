@@ -46,7 +46,7 @@ import type { ApiTransport } from "../../../../shared/api-endpoint";
 import { MAX_PARALLEL_TOOL_CALLS } from "../../../../shared/task-session";
 import { resolveApiEndpoint } from "../../../../shared/api-endpoint";
 import type { ReasoningEffort, ReasoningPreference } from "../../../../shared/reasoning";
-import { lookupBuiltinPricing, type ModelPricing } from "../../../../shared/pricing/model-pricing";
+import { ResolvedPricing, lookupBuiltinPricing, type ModelPricing } from "../../../../shared/pricing/model-pricing";
 import { normalizeManualReasoningConfig, type ManualReasoningConfig, type ManualReasoningStyle } from "../../../../shared/manual-reasoning";
 import type { TimeoutSettings } from "../../../../shared/timeout-types";
 import { DEFAULT_TIMEOUT_SETTINGS } from "../../../../shared/timeout-types";
@@ -75,7 +75,7 @@ interface ModelProfile {
   reasoning?: ReasoningPreference;
   contextWindowTokens?: number;
   multimodal?: boolean;
-  modelOptions?: Record<string, { contextWindowTokens?: number; multimodal?: boolean; manualReasoning?: ManualReasoningConfig; pricing?: ModelPricing }>;
+  modelOptions?: Record<string, { contextWindowTokens?: number; multimodal?: boolean; manualReasoning?: ManualReasoningConfig; pricing?: ResolvedPricing }>;
   /** 档案内可切换的模型清单；缺省 = 单模型档案 */
   models?: string[];
 }
@@ -168,7 +168,7 @@ interface ModelOptionDraft {
   multimodal: boolean;
   contextWindowTokens: string;
   manualReasoning?: ManualReasoningConfig;
-  pricing?: ModelPricing;
+  pricing?: ResolvedPricing;
 }
 
 /** 单价弹窗编辑态（string 形态）；空价 = 未配置（不计成本，统计页显示"—"）。 */
@@ -182,7 +182,8 @@ interface PricingDraft {
 
 const EMPTY_PRICING_DRAFT: PricingDraft = { currency: "", unit: "per1M", inputPrice: "", outputPrice: "", cacheHitInputPrice: "" };
 
-function pricingDraftOf(pricing?: ModelPricing): PricingDraft {
+function pricingDraftOf(pricing?: ResolvedPricing): PricingDraft {
+  if (pricing && "disableCost" in pricing) return { currency: "", unit: "per1M", inputPrice: "", outputPrice: "", cacheHitInputPrice: "" };
   if (!pricing) return { ...EMPTY_PRICING_DRAFT };
   return {
     currency: pricing.currency,
@@ -199,12 +200,14 @@ function pricingDraftOf(pricing?: ModelPricing): PricingDraft {
  * 有差值 = 用户自定义（custom: true，版本更新不冲）。
  * 返回 string = 校验错误文案键。
  */
-function pricingFromDraft(modelId: string, draft: PricingDraft): ModelPricing | string | undefined {
+function pricingFromDraft(modelId: string, draft: PricingDraft): ResolvedPricing | string | undefined {
   const currency = draft.currency.trim().toUpperCase();
   const inputPrice = draft.inputPrice.trim();
   const outputPrice = draft.outputPrice.trim();
   const cacheHit = draft.cacheHitInputPrice.trim();
-  if (!currency && !inputPrice && !outputPrice && !cacheHit) return undefined;
+  // 审查修复（!214 P0）：全空不再返回 undefined（那会与"未配置"混同——内置价模型
+  // 重开编辑框又被预填内置价，"不计成本"对内置模型不可达）。改落显式 disableCost 标记。
+  if (!currency && !inputPrice && !outputPrice && !cacheHit) return { disableCost: true };
   if (!/^[A-Za-z]{3}$/.test(currency)) return "settingsPage.modelSettings.pricingInvalid";
   const positive = (v: string): number | undefined => {
     const n = Number(v);
@@ -226,7 +229,9 @@ function pricingFromDraft(modelId: string, draft: PricingDraft): ModelPricing | 
     && builtin.inputPrice === input
     && builtin.outputPrice === output
     && (builtin.cacheHitInputPrice ?? undefined) === cacheHitPrice;
-  if (sameAsBuiltin) return builtin;
+  // 审查修复（!214 P0）：与内置一致 → 不落 pricing（跟内置走，版本更新可刷）。
+  // 此前 return builtin 把内置快照写进 settings，后续价目更新刷不到。
+  if (sameAsBuiltin) return undefined;
   return {
     currency,
     unit: draft.unit,
@@ -497,7 +502,11 @@ export function ModelSettingsPanel() {
     setModelOptionMultimodal(option.multimodal);
     setModelOptionContextWindow(option.contextWindowTokens);
     // 手改过用手改值；没改过预填内置价目（方便直接改数）
-    setModelOptionPricing(pricingDraftOf(option.pricing ?? lookupBuiltinPricing(modelId)));
+    // 审查修复（!214 P0）：disableCost（显式不计成本）时不回落内置价预填——
+    // 否则"不计成本"对内置模型不可达（重开编辑框又被预填）。
+    setModelOptionPricing(pricingDraftOf(
+      option.pricing && "disableCost" in option.pricing ? undefined : (option.pricing ?? lookupBuiltinPricing(modelId)),
+    ));
     loadManualOption(option.manualReasoning);
     setModelOptionError("");
     setModelOptionModalOpen(true);

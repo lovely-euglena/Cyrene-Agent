@@ -69,6 +69,18 @@ describe("model-pricing（#209 模型单价）", () => {
       outputPrice: 1.5,
       custom: true,
     });
-    expect(p!.custom).toBe(true);
+    expect(p && "custom" in p && p.custom).toBe(true);
+  });
+});
+
+// 审查修复（!214 P0）：disableCost 显式"不计成本"——与"未配置（跟内置）"可区分
+describe("disableCost 显式不计成本", () => {
+  it("normalize 保留 disableCost（字段全空也成立）", async () => {
+    const { normalizeModelPricing } = await import("./model-pricing");
+    expect(normalizeModelPricing({ disableCost: true })).toEqual({ disableCost: true });
+    expect(normalizeModelPricing({ disableCost: false })).toBeUndefined();
+    // 正常价目仍带 custom 语义（联合类型窄化）
+    const normal = normalizeModelPricing({ currency: "CNY", unit: "per1M", inputPrice: 1, outputPrice: 2, custom: true });
+    expect(normal && "custom" in normal && normal.custom).toBe(true);
   });
 });

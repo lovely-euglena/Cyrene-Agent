@@ -26,7 +26,17 @@ export interface ModelPricing {
   cacheHitInputPrice?: number;
   /** 用户改过 = true（区别于内置快照；版本更新不冲掉手改）。 */
   custom?: boolean;
+
 }
+
+/** 显式"不计成本"（审查修复 !214 P0）：全空保存时落此标记——与"未配置（跟内置）"
+ * 可区分：无 pricing = 跟内置/未收录显示"—"；本标记 = 用户明确关闭计费，内置价
+ * 也不生效（统计页"—"）。判别联合避免 ModelPricing 必填字段造占位值。 */
+export interface DisableCostPricing {
+  disableCost: true;
+}
+
+export type ResolvedPricing = ModelPricing | DisableCostPricing;
 
 export interface ModelPriceListSnapshot {
   updatedAt: string;
@@ -61,9 +71,13 @@ const LEGAL_CURRENCIES = /^[A-Za-z]{3}$/;
  * 半填的价格会算出误导性成本，宁可显示"—"。
  * inputPrice / outputPrice 必须 > 0；cacheHitInputPrice 可省略但填了必须 > 0 且 ≤ inputPrice。
  */
-export function normalizeModelPricing(input: unknown): ModelPricing | undefined {
+export function normalizeModelPricing(input: unknown): ResolvedPricing | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
   const raw = input as Record<string, unknown>;
+
+  // 审查修复（!214 P0）：显式"不计成本"标记先于字段校验——disableCost 单独成立，
+  // 不要求 currency/unit/价格（这些字段此时全空是正常的）。
+  if (raw.disableCost === true) return { disableCost: true };
 
   const currency = typeof raw.currency === "string" && LEGAL_CURRENCIES.test(raw.currency.trim())
     ? raw.currency.trim().toUpperCase()
