@@ -379,12 +379,18 @@ export function registerAgUiIpc(
       try {
         const ev = eventWithRunId as { type?: string };
         // issue #147：总开关（默认开）；关掉后桌宠窗零打扰
-        if (sendToPetBubble && (ev?.type === "TEXT_MESSAGE_CONTENT" || ev?.type === "TEXT_MESSAGE_END" || ev?.type === "RUN_FINISHED")) {
+        // 审查修复（P1-1）：终态映射补 RUN_ERROR（AG-UI 错误终态此前遗漏——
+        // 出错的回合气泡永远挂着不淡出）；TEXT_MESSAGE_END 非终态（仅消息边界）。
+        if (sendToPetBubble && (ev?.type === "TEXT_MESSAGE_CONTENT" || ev?.type === "TEXT_MESSAGE_END" || ev?.type === "RUN_FINISHED" || ev?.type === "RUN_ERROR")) {
           if (loadGeneralSettings().petBubbleEnabled) {
             if (ev.type === "TEXT_MESSAGE_CONTENT") {
               sendToPetBubble(IPC.PET_BUBBLE_TEXT, { delta: (eventWithRunId as { delta?: string }).delta ?? "" });
+            } else if (ev.type === "RUN_FINISHED") {
+              sendToPetBubble(IPC.PET_BUBBLE_END, { status: "finished" });
+            } else if (ev.type === "RUN_ERROR") {
+              sendToPetBubble(IPC.PET_BUBBLE_END, { status: "error" });
             } else {
-              sendToPetBubble(IPC.PET_BUBBLE_END, { status: ev.type === "RUN_FINISHED" ? "finished" : "message_end" });
+              sendToPetBubble(IPC.PET_BUBBLE_END, { status: "message_end" });
             }
           }
         }

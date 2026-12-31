@@ -176,11 +176,13 @@ export function registerWindowSystemIpc(deps: WindowSystemIpcDependencies): void
 
   ipc.on(IPC.LIVE2D_SPEECH_PREPARE, () => {
     deps.windowManager?.sendToPetWindow(IPC.LIVE2D_SPEECH_PREPARE);
-    // issue #147：点击桌宠气泡 → 聚焦聊天主窗（manager 现成通道）
-    ipc.on(IPC.PET_BUBBLE_FOCUS_CHAT, (event) => {
-      if (!event.sender.isDestroyed()) return; // 仅 pet 窗可发
-      void deps.windowManager?.openReactChatWindow();
-    });
+  });
+  // issue #147：点击桌宠气泡 → 聚焦聊天主窗（manager 现成通道）。
+  // 审查修复（P0-1）：原实现嵌套在 SPEECH_PREPARE handler 内（首次 prepare 前不可达，
+  // 且每次 prepare 重复注册），且 sender 存活判断写反（isDestroyed 时才放行）。
+  ipc.on(IPC.PET_BUBBLE_FOCUS_CHAT, (event) => {
+    if (event.sender.isDestroyed()) return; // 仅存活 pet 窗可发
+    void deps.windowManager?.openReactChatWindow();
   });
   ipc.on(IPC.LIVE2D_MOUTH_START, (_event, payload: { durationMs?: number }) => {
     deps.windowManager?.sendToPetWindow(IPC.LIVE2D_MOUTH_START, { durationMs: Number(payload?.durationMs ?? 0) });
