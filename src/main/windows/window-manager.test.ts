@@ -246,44 +246,53 @@ describe("window-manager · 桌宠显隐持久化门控（IKM0TM）", () => {
     );
   });
 
-  it("持久化=关：togglePetWindow 不回写（仅会话内生效）", () => {
+  it("持久化=关：togglePetWindow 走有差异路径也不回写（门控真实生效）", () => {
+    // 审查修复（P0-2）：原用例窗口初始不可见，toggle 走 show——与 petVisible=true
+    // 无 diff，即使删掉门控也不会 save，断言落空。改为先置可见再 toggle（hide 路径，
+    // true→false 有 diff），此时不回写才能证明门控存在。
     mocks.loadGeneralSettings.mockImplementation(() => ({
       petVisibilityPersist: false,
       petVisible: true,
     }));
     const manager = makeManager();
     manager.createPetWindow();
-    manager.togglePetWindow();
+    const win = mocks.createdWindows[0] as unknown as { isVisible: () => boolean };
+    win.isVisible = () => true;
+    manager.togglePetWindow(); // 可见 → hide（有 diff，但门控关 → 不回写）
     expect(mocks.saveGeneralSettings).not.toHaveBeenCalled();
   });
 
-  it("临时路径 togglePetWindowTemp：任何情况下不回写", () => {
+  it("临时路径 togglePetWindowTemp：有差异也不回写", () => {
+    // 同上：置可见走 hide 路径，persist=true 且有 diff 仍不回写才证明临时路径隔离
     mocks.loadGeneralSettings.mockImplementation(() => ({
       petVisibilityPersist: true,
       petVisible: true,
     }));
     const manager = makeManager();
     manager.createPetWindow();
-    manager.togglePetWindowTemp(); // 可见 → 隐藏（临时）
+    const win = mocks.createdWindows[0] as unknown as { isVisible: () => boolean };
+    win.isVisible = () => true;
+    manager.togglePetWindowTemp(); // 可见 → 隐藏（临时，有 diff 但不回写）
     expect(mocks.saveGeneralSettings).not.toHaveBeenCalled();
   });
 
   it("持久化=开：值未变化不落盘（幂等，防 lifecycle 循环）", () => {
-    mocks.loadGeneralSettings.mockImplementation(() => ({
+    // 审查修复（P0-2）：原用例 mock 静态不更新状态，二度 save 与头次无法区分，
+    // 「幂等」断言落空。改为可变状态 mock：save 回写 load 结果，二次 show 才真正
+    // 走「值相同提前返回」路径。
+    const state: { petVisibilityPersist: boolean; petVisible: boolean } = {
       petVisibilityPersist: true,
-      petVisible: false, // 已是 false
-    }));
+      petVisible: false,
+    };
+    mocks.loadGeneralSettings.mockImplementation(() => ({ ...state }));
+    mocks.saveGeneralSettings.mockImplementation((patch: Record<string, unknown>) => {
+      Object.assign(state, patch);
+    });
     const manager = makeManager();
     manager.createPetWindow();
-    const win = mocks.createdWindows[0] as unknown as { isVisible: () => boolean };
-    win.isVisible = () => true;
-    manager.showPetWindow(); // show → persist(true)，但 current.petVisible=false → 有差异
-    expect(mocks.saveGeneralSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ petVisible: true }),
-    );
-    mocks.saveGeneralSettings.mockClear();
-    manager.showPetWindow(); // 再次 show：current.petVisible 已被 mock 逻辑视为…仍 false（mock 静态）
-    // 上面 mock 不更新状态，此处仅验证重复调用幂等路径不抛错
-    expect(true).toBe(true);
+    manager.showPetWindow(); // false→true：有差异，落盘一次
+    expect(mocks.saveGeneralSettings).toHaveBeenCalledTimes(1);
+    manager.showPetWindow(); // true→true：值相同，幂等不落盘
+    expect(mocks.saveGeneralSettings).toHaveBeenCalledTimes(1);
   });
 });
