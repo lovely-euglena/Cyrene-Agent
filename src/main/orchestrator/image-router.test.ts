@@ -3,7 +3,7 @@
 // 任何"返回注定失败配置"的状态都是回归。
 
 import { describe, it, expect } from "vitest";
-import { resolveImageRoute, resolveCaptionVisionConfig } from "./image-router";
+import { resolveImageRoute, resolveCaptionVisionConfig, resolveToolImageDelivery } from "./image-router";
 import type { ModelSettings } from "../settings/model-settings";
 import { normalizeModelSettings } from "../settings/model-settings";
 
@@ -121,6 +121,33 @@ describe("resolveCaptionVisionConfig 图片转述", () => {
     if (!result.ok) {
       expect(result.error).toContain("Anthropic");
       expect(result.error).toContain("视觉模型");
+    }
+  });
+});
+
+describe("resolveToolImageDelivery responses 兜底（审查 !230 P1-2）", () => {
+  it("多模态 + responses + 已配独立 VLM → caption（不误拒）", () => {
+    const settings = makeSettings({
+      multimodal: true,
+      explicitTransport: "responses",
+      vision: { baseUrl: "https://vlm.example/v1", apiKey: "k", model: "glm-4v" },
+    } as Partial<ModelSettings>);
+    const result = resolveToolImageDelivery(settings);
+    expect(result.mode).toBe("caption");
+    if (result.mode === "caption") expect(result.config.model).toBe("glm-4v");
+  });
+
+  it("多模态 + responses + 未配 VLM → 人话 reject（指路视觉模型设置）", () => {
+    const settings = makeSettings({
+      multimodal: true,
+      explicitTransport: "responses",
+      vision: { baseUrl: "", apiKey: "", model: "" },
+    } as Partial<ModelSettings>);
+    const result = resolveToolImageDelivery(settings);
+    expect(result.mode).toBe("reject");
+    if (result.mode === "reject") {
+      expect(result.reason).toContain("视觉模型");
+      expect(result.reason).not.toBe("unknown-route");
     }
   });
 });
