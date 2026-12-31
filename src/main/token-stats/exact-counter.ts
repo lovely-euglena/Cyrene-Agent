@@ -24,7 +24,9 @@ export async function buildContextUsageSnapshotWithCounter(
   });
 
   const unique = Array.from(new Set(texts));
-  if (unique.length === 0) return buildContextUsageSnapshot(input);
+  // 审查修复（!221 P0-2）：回退路径显式标注 heuristic——静默降级可见，
+  // ContextUsageRing 的 heuristic 分支此前永不可达。
+  if (unique.length === 0) return { ...buildContextUsageSnapshot(input), tokenCounting: "heuristic" as const };
 
   let counts: number[] | null = null;
   try {
@@ -38,7 +40,8 @@ export async function buildContextUsageSnapshotWithCounter(
     || counts.some((value) => !Number.isFinite(value) || value < 0)
   ) {
     // 词表缺失/下载失败/协议异常：整体回退启发式，行为与未启用时一致。
-    return buildContextUsageSnapshot(input);
+    // 显式标注 heuristic（审查 !221 P0-2：静默降级可见）。
+    return { ...buildContextUsageSnapshot(input), tokenCounting: "heuristic" as const };
   }
 
   const byText = new Map<string, (typeof counts)[number]>();

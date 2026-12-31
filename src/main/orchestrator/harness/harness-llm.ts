@@ -84,6 +84,7 @@ export async function callLLM(
   // Harness 工具循环整条链漏发；在这里统一补上，下方流式与非流式兜底共用同一份 hints。
   const chatRequest = adapter.applyCacheHints?.(baseRequest, vendorConfig) ?? baseRequest;
 
+  const requestStartedAt = new Date(); // 审查修复（P0-3）：请求发起时刻（峰谷计价口径）
   const recordResponseUsage = (response: ChatResponse): ChatResponse => {
     recordRequest(vendorConfig.model);
     if (!response.usage) return response;
@@ -102,6 +103,7 @@ export async function callLLM(
         output: response.usage.output,
         cachedInput: response.usage.cachedInput,
         cacheCreation: response.usage.cacheCreation,
+        at: requestStartedAt,
       }),
     );
     return response;

@@ -291,8 +291,9 @@ export async function buildContextUsageSnapshotExact(
   input: ContextUsageSnapshotInput,
   model: string | undefined,
 ): Promise<ContextUsageSnapshot> {
-  if (!isTokenStatsEnabled()) return buildContextUsageSnapshot(input);
-  if (normalizeTokenizerModelId(model) === null) return buildContextUsageSnapshot(input);
+  // 审查修复（!221 P0-2）：回退路径显式标注 heuristic——静默降级可见
+  if (!isTokenStatsEnabled()) return { ...buildContextUsageSnapshot(input), tokenCounting: "heuristic" as const };
+  if (normalizeTokenizerModelId(model) === null) return { ...buildContextUsageSnapshot(input), tokenCounting: "heuristic" as const };
   return buildContextUsageSnapshotWithCounter(input, (texts) => countTokensExact(model ?? "", texts));
 }
 

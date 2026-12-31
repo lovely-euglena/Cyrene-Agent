@@ -110,8 +110,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<AgentLoopRe
   const startedAt = Date.now();
   const usageRecorder = options.recordUsage ?? ((input, output, calls, cachedInput, cacheCreation) => recordUsage(
     input, output, calls, cachedInput, options.settings.model, cacheCreation,
-    // issue #212：请求时刻成本（峰谷有效价已套用；未配单价 undefined → 统计页"—"）
-    computeUsageCost({ model: options.settings.model, input, output, cachedInput, cacheCreation }),
+    // issue #212：请求时刻成本（峰谷有效价已套用；未配单价 undefined → 统计页"—"）。
+    // 审查修复（P0-3）：显式传 at=本轮起点——缺省 new Date() 是响应完成时刻，
+    // 跨时段请求（如 08:59 发起 09:15 完成）会按完成时段错档计费。
+    computeUsageCost({ model: options.settings.model, input, output, cachedInput, cacheCreation, at: new Date(startedAt) }),
   ));
   let usedImageCaptionFallback = false;
 
