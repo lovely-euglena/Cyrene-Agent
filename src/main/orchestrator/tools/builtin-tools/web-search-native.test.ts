@@ -84,6 +84,9 @@ describe("web_search native 轨", () => {
 
   it("native 不可用时回退 TS 实现（off → E_SEARCH_NOT_ENABLED）", async () => {
     configure("off");
-    await expect(webSearchTool.execute({ query: "x" }, undefined)).rejects.toThrow("E_SEARCH_NOT_ENABLED");
+    // !218 后错误为 ToolExecutionError：message 是人话、码在 .code——按码断言
+    await expect(webSearchTool.execute({ query: "x" }, undefined)).rejects.toSatisfy(
+      (err: unknown) => (err as { code?: string }).code === "E_SEARCH_NOT_ENABLED",
+    );
   });
 });

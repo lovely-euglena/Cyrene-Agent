@@ -163,9 +163,13 @@ function isTaskDelegation(value: unknown): boolean {
 }
 
 function isToolExecution(value: unknown): boolean {
-  return isRecord(value) && hasOnlyKeys(value, ["id", "name", "displayName", "status", "result", "argsText", "roundId", "changes", "seq", "terminalOutput", "terminalOutputTruncated"]) &&
+  // 审查修复（!218 P0-1）：白名单补 actionHint（#139 用户面指引）——
+  // 此前缺键导致含 actionHint 的工具记录校验抛 TRANSCRIPT_INVALID_PRESENTATION_PATCH，
+  // running 检查点被吞、终态落盘失败（回复/工具结果全丢）。
+  return isRecord(value) && hasOnlyKeys(value, ["id", "name", "displayName", "status", "result", "argsText", "roundId", "changes", "seq", "terminalOutput", "terminalOutputTruncated", "actionHint"]) &&
     typeof value.id === "string" && typeof value.name === "string" &&
     ["running", "success", "error"].includes(value.status as string) &&
+    optionalField(value, "actionHint", (field) => typeof field === "string") &&
     optionalField(value, "displayName", (field) => typeof field === "string") &&
     optionalField(value, "result", (field) => typeof field === "string") &&
     optionalField(value, "argsText", (field) => typeof field === "string") &&

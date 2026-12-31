@@ -8,7 +8,7 @@ import {
   type ToolErrorCategory,
 } from "./tool-execution-error";
 import type { ToolExecutionOutcome } from "../../types";
-import { formatToolErrorForModel } from "./tool-error-formatting";
+import { formatToolErrorForModel, resolveActionHint } from "./tool-error-formatting";
 
 function isCategory(value: unknown): value is ToolErrorCategory {
   return typeof value === "string" && [
@@ -109,7 +109,9 @@ export async function executeToolDefinition(
         category: error.category,
         retryable: error.retryable,
         effectState: error.effectState,
-        actionHint: error.actionHint,
+        // 审查修复（!218 P0-2）：显式 actionHint 缺省时落 category 默认指引表——
+        // resolveActionHint 此前无生产调用（12 类默认表成死代码，声明落空）。
+        actionHint: resolveActionHint(error.category, error.actionHint),
       });
     }
 
