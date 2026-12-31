@@ -81,7 +81,10 @@ export async function callLLM(
   };
   // 缓存路由 hints（Kimi prompt_cache_key 等）：此前只有 ChatLoop / 压缩摘要链路注入，
   // Harness 工具循环整条链漏发；在这里统一补上，下方流式与非流式兜底共用同一份 hints。
-  const chatRequest = adapter.applyCacheHints?.(baseRequest, vendorConfig) ?? baseRequest;
+  const effectiveChatRequest = adapter.applyCacheHints?.(baseRequest, vendorConfig) ?? baseRequest;
+  // 审查修复（!236 P0-1）：harness 路径接入 DS Files 大图预处理（此前只有 chat-loop
+  // 接了，工具密集模式的大图仍走内联通道）。
+  const chatRequest = await adapter.prepareRequest?.(effectiveChatRequest, vendorConfig) ?? effectiveChatRequest;
 
   const recordResponseUsage = (response: ChatResponse): ChatResponse => {
     recordRequest(vendorConfig.model);

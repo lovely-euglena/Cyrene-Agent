@@ -54,14 +54,23 @@ describe("parseDataUrlImage", () => {
 });
 
 describe("createDeepSeekFile", () => {
-  it("multipart 带 purpose=user_data 与 expires_after（7d 默认）", async () => {
+  it("multipart 带 purpose=user_data；默认不附 expires_after（#207 决议：对话图片永久）", async () => {
     let captured: FormData | undefined;
     const fetchImpl = mockFetch({ upload: (form) => { captured = form; return { id: "file-api-abc" }; } });
     const id = await createDeepSeekFile("https://api.deepseek.com", "sk", Buffer.alloc(10), "a.png", undefined, fetchImpl);
     expect(id).toBe("file-api-abc");
     expect(captured?.get("purpose")).toBe("user_data");
+    // 审查修复（!236 P1-1）：默认不带 expires（服务端默认永久）——历史引用不过期
+    expect(captured?.get("expires_after[anchor]")).toBeNull();
+    expect(captured?.get("expires_after[seconds]")).toBeNull();
+  });
+
+  it("显式传 expiresSeconds 时附加 expires_after（临时图场景）", async () => {
+    let captured: FormData | undefined;
+    const fetchImpl = mockFetch({ upload: (form) => { captured = form; return { id: "file-api-tmp" }; } });
+    await createDeepSeekFile("https://api.deepseek.com", "sk", Buffer.alloc(10), "a.png", 3600, fetchImpl);
     expect(captured?.get("expires_after[anchor]")).toBe("created_at");
-    expect(captured?.get("expires_after[seconds]")).toBe(String(7 * 24 * 3600));
+    expect(captured?.get("expires_after[seconds]")).toBe("3600");
   });
 
   it("HTTP 失败抛错（供上层回退）", async () => {
