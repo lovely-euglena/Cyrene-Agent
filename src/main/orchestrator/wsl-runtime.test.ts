@@ -40,8 +40,14 @@ describe("classifyVersionProbe", () => {
   it("非零 + 无版本号输出 → unknown（服务未启动/权限/损坏，不误报版本过低）", () => {
     expect(classifyVersionProbe(1, "")).toBe("unknown");
     expect(classifyVersionProbe(1, "无法启动 WSL 服务")).toBe("unknown");
-    expect(classifyVersionProbe(1, "无效的命令行选项")).toBe("unknown");
     expect(classifyVersionProbe(null, "")).toBe("unknown");
+  });
+
+  it("非零 + 旧内置版参数报错特征 → inbox-legacy（恢复产生路径，仅特征输出不误报）", () => {
+    // 审查修复（!232 P0）：旧内置版不认识 --version 的报错特征才判 inbox-legacy
+    expect(classifyVersionProbe(1, "无效的命令行选项: --version")).toBe("inbox-legacy");
+    expect(classifyVersionProbe(1, "无效的命令行选项")).toBe("inbox-legacy");
+    expect(classifyVersionProbe(1, "Invalid command line option: --version")).toBe("inbox-legacy");
   });
 });
 

@@ -167,8 +167,16 @@ let discoveryCache: { executable: string; distros: string[]; version: WslVersion
  */
 export function classifyVersionProbe(code: number | null, stdout: string): WslVersionKind {
   if (code === 0) return "store";
-  return WSL_VERSION_OUTPUT_PATTERN.test(stdout) ? "store" : "unknown";
+  if (WSL_VERSION_OUTPUT_PATTERN.test(stdout)) return "store";
+  // 审查修复（P0）：恢复 inbox-legacy 产生路径——旧内置版不认识 --version，
+  // 报"命令行参数无效/无效的命令行选项"后非零退出。仅该特征输出才判 inbox-legacy
+  // （服务未启动/权限等其它非零退出仍归 unknown，不误报"版本过低"）。
+  if (WSL_INLEGACY_OUTPUT_PATTERN.test(stdout)) return "inbox-legacy";
+  return "unknown";
 }
+
+/** 旧内置版 WSL 对 `--version` 的报错特征（本地化两形态；仅此特征判 inbox-legacy）。 */
+const WSL_INLEGACY_OUTPUT_PATTERN = /无效的命令行选项|命令行参数无效|invalid command line option/i;
 
 /** store 版 `wsl --version` 输出形如 "WSL 版本: 2.2.4.0"（本地化文案 + 三/四段版本号）。 */
 const WSL_VERSION_OUTPUT_PATTERN = /WSL[^\n]{0,24}\d+\.\d+\.\d+(\.\d+)?/;
@@ -198,10 +206,16 @@ export function probeWslVersionKind(
       finish("unknown");
       return;
     }
-    let stdoutText = "";
-    child.stdout?.on("data", (chunk: Buffer | string) => { stdoutText += chunk.toString(); });
+    // 审查修复（P1-1）：攒 Buffer 统一走 decodeWslText——UTF-16LE 按块 chunk.toString()
+    // 会把多字节字符切碎（模块头部自己的编码约定），版本号正则可能失配。
+    const stdoutChunks: Buffer[] = [];
+    child.stdout?.on("data", (chunk: Buffer | string) => {
+      stdoutChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    // 审查修复（P1-2）：stderr 消费防管道阻塞（不消费时 stderr 缓冲满会挂住子进程）
+    child.stderr?.on("data", () => { /* 消费即可，版本探测不读 stderr */ });
     child.on("error", () => finish("unknown"));
-    child.on("close", (code) => finish(classifyVersionProbe(code, stdoutText)));
+    child.on("close", (code) => finish(classifyVersionProbe(code, decodeWslText(Buffer.concat(stdoutChunks)))));
     timer = setTimeout(() => {
       try { child.kill("SIGKILL"); } catch { /* 已退出则忽略 */ }
       finish("unknown");
