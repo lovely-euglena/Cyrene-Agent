@@ -25,11 +25,19 @@ describe("peak-valley 判定器（#211）", () => {
     expect(n.enabled).toBe(false); // 模板默认关闭，用户套用后自行开启
   });
 
-  it("24:00 终点区间合法且判定层可命中（DS 官方模板谷段）", () => {
-    // 北京时间 00:45（UTC 前一天 16:45）应命中 00:30-24:00 谷段
-    const r = resolvePeakValley(at("2026-10-28T16:45:00Z"), { ...config, enabled: true });
+  it("24:00 终点区间合法且判定层可命中（normalize 后求值，锁 24:00 修复）", () => {
+    // 审查修复：此前用例时刻（北京 00:45）命中的是 00:00-09:00 首段而非 24:00
+    // 终点段，且未走 normalize——回退 legalIntervals 修复也会假过，不能作回归锁。
+    // 真实命中 18:00-24:00 终点段：周四北京 19:00 = UTC 11:00。
+    const normalized = normalizePeakValleyConfig({ ...config, enabled: true });
+    expect(normalized.enabled).toBe(true);
+    const r = resolvePeakValley(at("2026-10-29T11:00:00Z"), normalized);
     expect(r.matched).toBe(true);
-    if (r.matched && r.pricing.mode === "multiplier") expect(r.pricing.multiplier).toBeLessThan(1);
+    if (r.matched && r.pricing.mode === "multiplier") {
+      expect(r.pricing.multiplier).toBeLessThan(1); // 谷段折扣
+    }
+    // normalize 幂等：二次归一不改写
+    expect(normalizePeakValleyConfig(normalized)).toEqual(normalized);
   });
 
   it("周三上午 10:00 北京时间 = 高峰（×1.0 = 基准原样）", () => {
