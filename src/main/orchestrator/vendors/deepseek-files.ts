@@ -308,13 +308,60 @@ export async function prepareDeepSeekFileImages(
       if (quota.byteUsage >= 0.8 || quota.countUsage >= 0.8) {
         log(`WARNING: DS files quota >= 80%`);
       }
-      // #207 自动清理：>=90% 触发 LRU 删除（白名单 = 当前请求引用 + 本次上传/复用）
+      // #207 自动清理：>=90% 触发 LRU 删除。
+      // 审查修复（P0-1）：白名单 = 全量会话库引用索引 + 当前请求引用 + 本次上传/复用
+      // （此前只保当前请求——休眠会话历史引用的文件会被误删）。
       if (quota.byteUsage >= 0.9 || quota.countUsage >= 0.9) {
         const protectedIds = collectFileIds(nextMessages);
+        for (const id of await collectGlobalReferencedFileIds()) protectedIds.add(id);
         for (const id of uploadedIds) protectedIds.add(id);
         await cleanupDeepSeekFiles(baseUrl, apiKey, { protectedIds, fetchImpl });
       }
     } catch { /* 水位查询失败不影响请求 */ }
   }
   return touched ? { ...result, request: { ...request, messages: nextMessages } } : result;
+}
+
+/**
+ * 全量会话库 file_id 引用索引（审查修复 !237 P0-1）。
+ *
+ * #207 13:01 设计修正：file_id 一旦进入任何会话消息历史即永久保护——保护范围是
+ * 全量会话库（不是活跃会话）。此前自动清理的 protectedIds 只从当前请求提取、
+ * 手动清理传空集，休眠会话历史引用的文件会被当孤儿误删（后续引用 400，整条
+ * 会话从该图起无法继续）。
+ *
+ * 实现取轻量扫描：会话数百级、每会话取最近一页消息（图片引用集中在近期上下文；
+ * 超出一页的深历史引用由"删除前二次校验"兜底）。注入 readSessionPage 便于测试，
+ * 生产由调用方接 chats-store。
+ */
+export function buildGlobalFileIdIndex(
+  sessions: Array<{ id: string }>,
+  readSessionPage: (id: string) => Array<Record<string, unknown>>,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const session of sessions) {
+    try {
+      for (const id of collectFileIds(readSessionPage(session.id))) ids.add(id);
+    } catch {
+      // 单会话读取失败不阻断全量索引（该会话的引用交给删除前二次校验兜底）
+    }
+  }
+  return ids;
+}
+
+/**
+ * 生产环境的全量引用索引读取器（懒 import 断开 chats-store ↔ vendors 循环依赖）。
+ * 会话库不可用时返回空集（删除前二次校验兜底）。
+ */
+export async function collectGlobalReferencedFileIds(): Promise<Set<string>> {
+  try {
+    const store = await import("../../chats/chats-store");
+    const sessions = store.listSessions().map((s) => ({ id: s.id }));
+    return buildGlobalFileIdIndex(sessions, (id) => {
+      const page = store.getSessionPage(id, null, 200);
+      return (page?.messages ?? []) as unknown as Array<Record<string, unknown>>;
+    });
+  } catch {
+    return new Set();
+  }
 }

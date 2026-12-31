@@ -8,7 +8,7 @@ import { IPC } from "../../shared/ipc-channels";
 import { createIpcScope, type IpcScope } from "../application/ipc-scope";
 import { DEFAULT_UI_FONT, isSupportedFontFileName } from "../../shared/ui-font";
 import type { GeneralSettings } from "./general-settings";
-import { aggregateQuota, cleanupDeepSeekFiles, listDeepSeekFiles } from "../orchestrator/vendors/deepseek-files";
+import { collectGlobalReferencedFileIds, aggregateQuota, cleanupDeepSeekFiles, listDeepSeekFiles } from "../orchestrator/vendors/deepseek-files";
 import type { TimeoutSettings } from "../../shared/timeout-types";
 import { ensureCustomStylePrompt } from "../style-prompt";
 import { copyGlobalConfigToDedicated } from "../code-git/dedicated-git-config";
@@ -413,9 +413,14 @@ export function registerSettingsIpc(deps: SettingsIpcDependencies): void {
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
     }
   });
+  // 审查修复（!237 P0-1）：手动清理与自动清理共用全量会话库引用索引——
+  // 此前渲染层只传 baseUrl/apiKey，protectedIds 落空集，>=90% 时连当前会话
+  // 引用的文件也会被删。渲染层传入的 id（如有）并入不做唯一来源。
   ipc.handle(IPC.SETTINGS_DS_FILES_CLEANUP, async (_event, cfg: { baseUrl: string; apiKey: string; protectedIds?: string[] }) => {
     try {
-      const result = await cleanupDeepSeekFiles(cfg.baseUrl, cfg.apiKey, { protectedIds: new Set(cfg.protectedIds ?? []) });
+      const protectedIds = new Set(cfg.protectedIds ?? []);
+      for (const id of await collectGlobalReferencedFileIds()) protectedIds.add(id);
+      const result = await cleanupDeepSeekFiles(cfg.baseUrl, cfg.apiKey, { protectedIds });
       return { ok: true as const, result };
     } catch (error) {
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) };

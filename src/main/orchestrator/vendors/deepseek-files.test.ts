@@ -164,3 +164,22 @@ describe("prepareDeepSeekFileImages", () => {
     expect(content[2]).toEqual({ type: "file", file_id: "file-api-big" });
   });
 });
+
+// 审查修复（!237 P0-1）：全量引用索引——多会话（含非当前会话）的 file_id 都受保护
+describe("buildGlobalFileIdIndex 全量会话库引用索引", () => {
+  it("跨会话收集 file_id；单会话读取失败不阻断", async () => {
+    const { buildGlobalFileIdIndex } = await import("./deepseek-files");
+    const sessions = [{ id: "a" }, { id: "b" }, { id: "broken" }];
+    const pages: Record<string, Array<Record<string, unknown>>> = {
+      a: [{ role: "user", content: [{ type: "image", file_id: "file-api-1" }] }],
+      b: [{ role: "user", content: [{ type: "image", file_id: "file-api-2" }, { type: "text", text: "x" }] }],
+    };
+    const ids = buildGlobalFileIdIndex(sessions, (id) => {
+      if (id === "broken") throw new Error("read fail");
+      return pages[id] ?? [];
+    });
+    expect(ids.has("file-api-1")).toBe(true);
+    expect(ids.has("file-api-2")).toBe(true);
+    expect(ids.size).toBe(2);
+  });
+});
