@@ -91,6 +91,10 @@ export interface AgentLoopSettings {
   contextWindowTokens: number;
   /** 主模型请求的额外重试次数；旧调用回退到 5。 */
   modelRequestMaxRetries?: number;
+  /** 当前会话 id（DeepSeek Files 引用登记用）。 */
+  conversationId?: string;
+  /** 档案级 DeepSeek Files 配额管理策略（#207）。 */
+  dsFilesPolicy?: import("../../shared/deepseek-files").DeepSeekFilesPolicy;
 }
 
 export type AgentExecutionMode = "work" | "chat";

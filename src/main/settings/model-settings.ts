@@ -97,6 +97,12 @@ export interface ProviderProfile {
    * true 时图片直发主模型（direct），false 走独立视觉模型转述（caption）。
    */
   multimodal?: boolean;
+  /** DeepSeek Files 配额自动管理总开关（#207 13:06 档案级设置；缺省 = 开）。 */
+  dsFilesAutoCleanup?: boolean;
+  /** 水位预警阈值（百分比整数 1-99；缺省 80）。 */
+  dsFilesWarnThreshold?: number;
+  /** 自动清理触发水位（百分比整数 1-99；缺省 90，必须大于预警阈值）。 */
+  dsFilesCleanupThreshold?: number;
 }
 
 /**
@@ -187,6 +193,10 @@ export interface ModelSettings {
   disableMaxToken?: boolean;
   /** 上下文窗口大小（Token）。默认 256000，来自 DEFAULT_CONTEXT_WINDOW_TOKENS。唯一定义点。 */
   contextWindowTokens: number;
+  /** 当前展开档案的 DeepSeek Files 管理设置（仅运行时视图，持久化真值在档案里）。 */
+  dsFilesAutoCleanup?: boolean;
+  dsFilesWarnThreshold?: number;
+  dsFilesCleanupThreshold?: number;
 }
 
 /** 视觉模型配置（独立视觉模型，非多模态直发场景）。全空 = 未启用。 */
@@ -320,6 +330,18 @@ function normalizeProviderProfile(
     multimodal: (input as { multimodal?: unknown })?.multimodal === true || (input as { multimodal?: unknown })?.multimodal === false
       ? (input as { multimodal: boolean }).multimodal
       : undefined,
+    // #207 DeepSeek Files 配额管理（档案级）：只保留合法布尔/百分比；缺省运行时回退默认（开/80/90）
+    ...(typeof (input as { dsFilesAutoCleanup?: unknown })?.dsFilesAutoCleanup === "boolean"
+      ? { dsFilesAutoCleanup: (input as { dsFilesAutoCleanup: boolean }).dsFilesAutoCleanup }
+      : {}),
+    ...(typeof (input as { dsFilesWarnThreshold?: unknown })?.dsFilesWarnThreshold === "number"
+      && Number.isFinite((input as { dsFilesWarnThreshold: number }).dsFilesWarnThreshold)
+      ? { dsFilesWarnThreshold: Math.max(1, Math.min(99, Math.round((input as { dsFilesWarnThreshold: number }).dsFilesWarnThreshold))) }
+      : {}),
+    ...(typeof (input as { dsFilesCleanupThreshold?: unknown })?.dsFilesCleanupThreshold === "number"
+      && Number.isFinite((input as { dsFilesCleanupThreshold: number }).dsFilesCleanupThreshold)
+      ? { dsFilesCleanupThreshold: Math.max(1, Math.min(99, Math.round((input as { dsFilesCleanupThreshold: number }).dsFilesCleanupThreshold))) }
+      : {}),
   };
 }
 
@@ -514,6 +536,9 @@ export function resolveModelSettingsProfile(settings: ModelSettings, id?: string
     // 档案级字段覆盖镜像；未定义时回退全局值（老档案 = 现行为）
     contextWindowTokens: modelOption?.contextWindowTokens ?? profile.contextWindowTokens ?? settings.contextWindowTokens,
     multimodal: modelOption?.multimodal ?? profile.multimodal ?? settings.multimodal,
+    dsFilesAutoCleanup: profile.dsFilesAutoCleanup,
+    dsFilesWarnThreshold: profile.dsFilesWarnThreshold,
+    dsFilesCleanupThreshold: profile.dsFilesCleanupThreshold,
   };
 }
 

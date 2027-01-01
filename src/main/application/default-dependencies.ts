@@ -39,6 +39,7 @@ import { createModelBackedConversationTranscriptCompactor } from "../orchestrato
 import { ConversationJournalService } from "../orchestrator/conversation-journal-service";
 import { activeConversationRegistry } from "../chats/active-conversation-registry";
 import { registerSettingsIpc } from "../settings/settings-ipc";
+import { startDeepSeekFilesStartupMaintenance } from "../orchestrator/vendors/deepseek-files";
 import { notifyEmbeddingSwitchRejected, runNativeEmbeddingSwitch } from "../settings/embedding-switch-native";
 import { registerPortableIpc, applyPortableChange } from "../portable/portable-ipc";
 import { registerCacheDirIpc } from "../portable/cache-ipc";
@@ -2184,6 +2185,8 @@ createTray: (input) => {
           remoteMerge: remoteMergeProvider ?? undefined,
         };
         registerChatsIpc(ipc, chatsIpcOptions);
+        // #207 启动时水位检查：后台单飞执行（只检查 DS 官方档案；自动清理按档案总开关）。
+        if (!headlessScheduledArgs()) startDeepSeekFilesStartupMaintenance();
         // 启用时启动（未启用 start() 为 no-op）；headless 定时任务实例不参与同步，
         // 避免与主实例并发写同一 userData/sync 旁路库。
         if (!headlessScheduledArgs()) void syncService.start();

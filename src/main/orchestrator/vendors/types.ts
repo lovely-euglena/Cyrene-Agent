@@ -36,6 +36,10 @@ export interface VendorConfig {
   reasoning?: ReasoningPreference;
   /** 当前模型在档案中显式配置的推理规则。 */
   manualReasoning?: ManualReasoningConfig;
+  /** 当前会话 id（DeepSeek Files 引用登记用）。 */
+  conversationId?: string;
+  /** 档案级 DeepSeek Files 配额管理策略（#207）。 */
+  dsFilesPolicy?: import("../../../shared/deepseek-files").DeepSeekFilesPolicy;
 }
 
 export type OpenAIContentBlock =
@@ -210,7 +214,7 @@ export interface ChatVendorAdapter {
    * DS 适配器用它把超阈值 data URL 图片上传 Files API 换 file_id；
    * 未实现或不适用的适配器不提供该方法，chat-loop 原样使用请求。
    */
-  prepareRequest?(request: ChatRequest, cfg: VendorConfig): Promise<ChatRequest>;
+  prepareRequest?(request: ChatRequest, cfg: VendorConfig, options?: { signal?: AbortSignal }): Promise<ChatRequest>;
   readonly id: string;
   readonly transport: Transport;
   capability: ProviderCapability;

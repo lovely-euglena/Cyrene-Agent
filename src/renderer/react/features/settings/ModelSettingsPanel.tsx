@@ -49,6 +49,11 @@ import type { ReasoningEffort, ReasoningPreference } from "../../../../shared/re
 import { normalizeManualReasoningConfig, type ManualReasoningConfig, type ManualReasoningStyle } from "../../../../shared/manual-reasoning";
 import type { TimeoutSettings } from "../../../../shared/timeout-types";
 import { DEFAULT_TIMEOUT_SETTINGS } from "../../../../shared/timeout-types";
+import {
+  DEFAULT_DS_FILES_CLEANUP_PERCENT,
+  DEFAULT_DS_FILES_WARN_PERCENT,
+  resolveDeepSeekFilesBaseUrl,
+} from "../../../../shared/deepseek-files";
 import { CUSTOM_ENDPOINT_PROVIDERS, getCustomEndpointMode, type CustomEndpointMode } from "../../../settings/custom-endpoint-state";
 import { MODEL_PRESETS, presetTransportUrl } from "../../../settings/api/presets";
 import type { ModelPreset } from "../../../settings/shared/types";
@@ -77,6 +82,10 @@ interface ModelProfile {
   modelOptions?: Record<string, { contextWindowTokens?: number; multimodal?: boolean; manualReasoning?: ManualReasoningConfig }>;
   /** 档案内可切换的模型清单；缺省 = 单模型档案 */
   models?: string[];
+  /** DeepSeek Files 配额自动管理（档案级，缺省=开/80/90）。 */
+  dsFilesAutoCleanup?: boolean;
+  dsFilesWarnThreshold?: number;
+  dsFilesCleanupThreshold?: number;
 }
 
 interface RuntimeValues {
@@ -179,6 +188,9 @@ interface ModelProfileDraft {
   transport: ApiTransport;
   reasoning?: ReasoningPreference;
   modelOptions: Record<string, ModelOptionDraft>;
+  dsFilesAutoCleanup: boolean;
+  dsFilesWarnThreshold: number;
+  dsFilesCleanupThreshold: number;
 }
 
 function modelProfileDraftSignature(draft: ModelProfileDraft): string {
@@ -257,32 +269,83 @@ export function ModelSettingsPanel() {
   const [deleting, setDeleting] = useState(false);
   const [status, setStatus] = useState<{ kind: "success" | "error" | "info"; text: string }>();
   const [visionStatus, setVisionStatus] = useState("");
-  // issue #207：DS 官方渠道 Files 用量水位展示 + 手动清理
-  const isDsOfficial = /deepseek\.com/.test(baseUrl.trim());
+  // issue #207：DS 官方渠道 Files 用量水位展示 + 手动清理 + 档案级自动管理设置
+  const isDsOfficial = resolveDeepSeekFilesBaseUrl(baseUrl.trim()) !== null;
+  const [dsAutoCleanup, setDsAutoCleanup] = useState(true);
+  const [dsWarnThreshold, setDsWarnThreshold] = useState(DEFAULT_DS_FILES_WARN_PERCENT);
+  const [dsCleanupThreshold, setDsCleanupThreshold] = useState(DEFAULT_DS_FILES_CLEANUP_PERCENT);
   const [dsQuota, setDsQuota] = useState<{ count: number; totalBytes: number; quotaBytes: number; quotaCount: number; byteUsage: number; countUsage: number }>();
   const [dsBusy, setDsBusy] = useState<"quota" | "cleanup">();
   const [dsStatus, setDsStatus] = useState("");
-  const refreshDsQuota = async () => {
+  const resetDsState = () => {
+    setDsQuota(undefined);
+    setDsStatus("");
+    setDsBusy(undefined);
+  };
+  const dsErrorText = (code: string): string => {
+    const keys: Record<string, string> = {
+      "invalid-config": "settingsPage.modelSettings.dsErrorInvalidConfig",
+      "unsupported-base-url": "settingsPage.modelSettings.dsErrorUnsupportedBaseUrl",
+      "profile-not-found": "settingsPage.modelSettings.dsErrorProfileNotFound",
+      "missing-api-key": "settingsPage.modelSettings.dsErrorMissingApiKey",
+      "settings:ds-files-quota": "settingsPage.modelSettings.dsErrorQuotaFailed",
+      "settings:ds-files-cleanup": "settingsPage.modelSettings.dsErrorCleanupFailed",
+    };
+    const key = keys[code];
+    return key ? t(key) : code;
+  };
+  const refreshDsQuota = async (options?: { keepStatus?: boolean }) => {
     setDsBusy("quota");
+    if (!options?.keepStatus) setDsStatus("");
+    try {
+      const r = await window.settings?.dsFilesQuota({
+        ...(activeId ? { profileId: activeId } : {}),
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim(),
+      });
+      if (!r) { if (!options?.keepStatus) setDsStatus(t("settingsPage.modelSettings.dsErrorSettingsUnavailable")); return; }
+      if (r.ok && r.quota) {
+        setDsQuota(r.quota);
+        if (!options?.keepStatus) setDsStatus("");
+      } else if (!options?.keepStatus) {
+        setDsStatus(dsErrorText(r.error ?? "settings:ds-files-quota"));
+      }
+    } catch (error) {
+      if (!options?.keepStatus) setDsStatus(error instanceof Error ? error.message : String(error));
+    } finally { setDsBusy(undefined); }
+  };
+  const doRunDsCleanup = async () => {
+    setDsBusy("cleanup");
     setDsStatus("");
     try {
-      const r = await window.settings?.dsFilesQuota({ baseUrl: baseUrl.trim().replace(/\/$/, ""), apiKey: apiKey.trim() });
-      if (!r) { setDsStatus("Settings API unavailable"); return; }
-      if (r.ok && r.quota) { setDsQuota(r.quota); } else { setDsStatus(r.error ?? "查询失败"); }
+      const r = await window.settings?.dsFilesCleanup({
+        ...(activeId ? { profileId: activeId } : {}),
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim(),
+      });
+      if (!r) { setDsStatus(t("settingsPage.modelSettings.dsErrorSettingsUnavailable")); return; }
+      if (r.ok && r.result) {
+        await refreshDsQuota({ keepStatus: true });
+        setDsStatus(r.result.deleted > 0
+          ? t("settingsPage.modelSettings.dsCleanupDone", { n: r.result.deleted, mb: (r.result.freedBytes / 1024 / 1024).toFixed(1) })
+          : t("settingsPage.modelSettings.dsCleanupNothing"));
+      } else {
+        setDsStatus(dsErrorText(r.error ?? "settings:ds-files-cleanup"));
+      }
     } catch (error) { setDsStatus(error instanceof Error ? error.message : String(error)); }
     finally { setDsBusy(undefined); }
   };
-  const runDsCleanup = async () => {
-    setDsBusy("cleanup");
-    try {
-      const r = await window.settings?.dsFilesCleanup({ baseUrl: baseUrl.trim().replace(/\/$/, ""), apiKey: apiKey.trim() });
-      if (!r) { setDsStatus("Settings API unavailable"); return; }
-      if (r.ok && r.result) {
-        setDsStatus(t("settingsPage.modelSettings.dsCleanupDone", { n: r.result.deleted, mb: (r.result.freedBytes / 1024 / 1024).toFixed(1) }));
-        await refreshDsQuota();
-      } else { setDsStatus(r.error ?? "清理失败"); }
-    } catch (error) { setDsStatus(error instanceof Error ? error.message : String(error)); }
-    finally { setDsBusy(undefined); }
+  const runDsCleanup = () => {
+    Modal.confirm({
+      title: t("settingsPage.modelSettings.dsCleanupConfirmTitle"),
+      content: t("settingsPage.modelSettings.dsCleanupConfirmContent", {
+        warn: Math.round(dsWarnThreshold),
+      }),
+      okText: t("settingsPage.modelSettings.dsCleanup"),
+      cancelText: t("common.cancel"),
+      okButtonProps: { danger: true },
+      onOk: () => doRunDsCleanup(),
+    });
   };
 
   const preset = useMemo(() => findPreset(provider), [provider]);
@@ -298,6 +361,9 @@ export function ModelSettingsPanel() {
     transport,
     reasoning,
     modelOptions,
+    dsFilesAutoCleanup: dsAutoCleanup,
+    dsFilesWarnThreshold: dsWarnThreshold,
+    dsFilesCleanupThreshold: dsCleanupThreshold,
   });
   const hasUnsavedProfileChanges = !activeId || (savedDraftSignature !== undefined && currentDraftSignature !== savedDraftSignature);
   const providerOptions = MODEL_PRESETS.filter((item) => !item.hiddenInPresetList).map((item) => ({
@@ -372,6 +438,10 @@ export function ModelSettingsPanel() {
     setApiKey(nextApiKey);
     setTransport(nextTransport);
     setReasoning(profile.reasoning);
+    setDsAutoCleanup(profile.dsFilesAutoCleanup !== false);
+    setDsWarnThreshold(profile.dsFilesWarnThreshold ?? DEFAULT_DS_FILES_WARN_PERCENT);
+    setDsCleanupThreshold(profile.dsFilesCleanupThreshold ?? DEFAULT_DS_FILES_CLEANUP_PERCENT);
+    resetDsState();
     setSavedDraftSignature(modelProfileDraftSignature({
       provider: profile.provider,
       displayName: nextDisplayName,
@@ -382,6 +452,9 @@ export function ModelSettingsPanel() {
       transport: nextTransport,
       reasoning: profile.reasoning,
       modelOptions: nextModelOptions,
+      dsFilesAutoCleanup: profile.dsFilesAutoCleanup !== false,
+      dsFilesWarnThreshold: profile.dsFilesWarnThreshold ?? DEFAULT_DS_FILES_WARN_PERCENT,
+      dsFilesCleanupThreshold: profile.dsFilesCleanupThreshold ?? DEFAULT_DS_FILES_CLEANUP_PERCENT,
     }));
     setNewModel("");
     setStatus(undefined);
@@ -400,6 +473,10 @@ export function ModelSettingsPanel() {
     setApiKey("");
     setTransport(nextPreset.transport);
     setReasoning(undefined);
+    setDsAutoCleanup(true);
+    setDsWarnThreshold(DEFAULT_DS_FILES_WARN_PERCENT);
+    setDsCleanupThreshold(DEFAULT_DS_FILES_CLEANUP_PERCENT);
+    resetDsState();
     setNewModel("");
     setStatus(undefined);
   }
@@ -415,6 +492,10 @@ export function ModelSettingsPanel() {
     setModel(nextPreset.mainModels[0] ?? "");
     setApiKey("");
     setTransport(nextPreset.transport);
+    setDsAutoCleanup(true);
+    setDsWarnThreshold(DEFAULT_DS_FILES_WARN_PERCENT);
+    setDsCleanupThreshold(DEFAULT_DS_FILES_CLEANUP_PERCENT);
+    resetDsState();
     setNewModel("");
     if (nextMode === "local") setApiKey("");
     setStatus(undefined);
@@ -432,6 +513,10 @@ export function ModelSettingsPanel() {
     setProvider(target);
     setDisplayName(mode === "cloud" ? t("settingsPage.modelSettings.customCloud") : t("settingsPage.modelSettings.customLocal"));
     setApiKey("");
+    setDsAutoCleanup(true);
+    setDsWarnThreshold(DEFAULT_DS_FILES_WARN_PERCENT);
+    setDsCleanupThreshold(DEFAULT_DS_FILES_CLEANUP_PERCENT);
+    resetDsState();
     setStatus(undefined);
   }
 
@@ -592,6 +677,14 @@ export function ModelSettingsPanel() {
       if (!baseUrl.trim()) return t("settingsPage.modelSettings.validationUrl");
       if (!model.trim()) return t("settingsPage.modelSettings.validationModel");
     }
+    if (isDsOfficial) {
+      const warn = Number(dsWarnThreshold);
+      const cleanup = Number(dsCleanupThreshold);
+      if (!Number.isInteger(warn) || !Number.isInteger(cleanup)
+        || warn < 1 || warn > 99 || cleanup < 1 || cleanup > 99 || cleanup <= warn) {
+        return t("settingsPage.modelSettings.validationDsThreshold");
+      }
+    }
     return null;
   }
 
@@ -627,6 +720,11 @@ export function ModelSettingsPanel() {
         modelOptions: savedModelOptions,
         contextWindowTokens: defaultOption.contextWindowTokens,
         multimodal: defaultOption.multimodal,
+        ...(isDsOfficial ? {
+          dsFilesAutoCleanup: dsAutoCleanup,
+          dsFilesWarnThreshold: dsWarnThreshold,
+          dsFilesCleanupThreshold: dsCleanupThreshold,
+        } : {}),
       });
       if (!activeId && !result.added) {
         setStatus({ kind: "error", text: t("settingsPage.modelSettings.duplicate") });
@@ -1012,6 +1110,38 @@ export function ModelSettingsPanel() {
               </div>
             </div>
 
+            {isDsOfficial && (
+              <div className="cy-model-card__section">
+                <div className="cy-model-section-heading"><h3><DeepSeek size={17} />{t("settingsPage.modelSettings.dsFilesSectionTitle")}</h3><p>{t("settingsPage.modelSettings.dsFilesSectionDescription")}</p></div>
+                <div className="cy-model-fields cy-model-fields--two">
+                  <div className="cy-model-field">
+                    <span>{t("settingsPage.modelSettings.dsFilesQuota")}</span>
+                    <span className="cy-model-ds-quota">
+                      {dsQuota
+                        ? t("settingsPage.modelSettings.dsQuotaText", { count: dsQuota.count, quotaCount: dsQuota.quotaCount, gib: (dsQuota.totalBytes / 1024 / 1024 / 1024).toFixed(2), quotaGib: (dsQuota.quotaBytes / 1024 / 1024 / 1024).toFixed(0) })
+                        : t("settingsPage.modelSettings.dsQuotaIdle")}
+                      <Button size="small" loading={dsBusy === "quota"} onClick={() => void refreshDsQuota()}>{t("settingsPage.modelSettings.dsQuotaRefresh")}</Button>
+                      <Button size="small" loading={dsBusy === "cleanup"} disabled={!dsQuota || (dsQuota.byteUsage < dsWarnThreshold / 100 && dsQuota.countUsage < dsWarnThreshold / 100)} onClick={runDsCleanup}>{t("settingsPage.modelSettings.dsCleanup")}</Button>
+                    </span>
+                    {dsQuota && (dsQuota.byteUsage >= dsWarnThreshold / 100 || dsQuota.countUsage >= dsWarnThreshold / 100) && (
+                      <small>
+                        {dsAutoCleanup
+                          ? t("settingsPage.modelSettings.dsQuotaWarning", { warn: Math.round(dsWarnThreshold), cleanup: Math.round(dsCleanupThreshold) })
+                          : t("settingsPage.modelSettings.dsQuotaWarningAutoOff", { warn: Math.round(dsWarnThreshold) })}
+                      </small>
+                    )}
+                    {dsStatus && <small>{dsStatus}</small>}
+                  </div>
+                  <div className="cy-model-switch-row">
+                    <div><strong>{t("settingsPage.modelSettings.dsFilesAutoCleanup")}</strong><small>{t("settingsPage.modelSettings.dsFilesAutoCleanupDescription")}</small></div>
+                    <SettingsSwitch ariaLabel={t("settingsPage.modelSettings.dsFilesAutoCleanup")} checked={dsAutoCleanup} onChange={setDsAutoCleanup} />
+                  </div>
+                  <label className="cy-model-field"><span>{t("settingsPage.modelSettings.dsFilesWarnThreshold")}</span><InputNumber min={1} max={99} precision={0} value={dsWarnThreshold} onChange={(value) => { if (typeof value === "number") setDsWarnThreshold(value); }} /><small>{t("settingsPage.modelSettings.dsFilesThresholdHint")}</small></label>
+                  <label className="cy-model-field"><span>{t("settingsPage.modelSettings.dsFilesCleanupThreshold")}</span><InputNumber min={1} max={99} precision={0} value={dsCleanupThreshold} onChange={(value) => { if (typeof value === "number") setDsCleanupThreshold(value); }} /><small>{t("settingsPage.modelSettings.dsFilesCleanupThresholdHint")}</small></label>
+                </div>
+              </div>
+            )}
+
             <div className="cy-model-card__section">
               <div className="cy-model-section-heading"><h3><Eye size={17} />{t("settingsPage.modelSettings.visionSection")}</h3><p>{t("settingsPage.modelSettings.visionDescription")}</p></div>
               <div className="cy-model-fields cy-model-fields--two">
@@ -1019,19 +1149,6 @@ export function ModelSettingsPanel() {
                 <label className="cy-model-field"><span>{t("settingsPage.modelSettings.apiKey")}</span><SettingsPasswordInput showLabel={t("settingsPage.asr.showSecret")} hideLabel={t("settingsPage.asr.hideSecret")} value={vision.apiKey} onChange={(event) => setVision((current) => ({ ...current, apiKey: event.target.value }))} autoComplete="new-password" /></label>
                 <label className="cy-model-field"><span>{t("settingsPage.modelSettings.visionModel")}</span><SettingsInput value={vision.model} onChange={(event) => setVision((current) => ({ ...current, model: event.target.value }))} placeholder="gpt-4o / qwen-vl-max" /></label>
                 <div className="cy-model-field cy-model-vision-action"><span>{t("settingsPage.modelSettings.visionTestLabel")}</span><Button loading={testingVision} onClick={() => void testVision()} icon={<Eye size={15} />}>{t("settingsPage.modelSettings.testVision")}</Button>{visionStatus && <small>{visionStatus}</small>}</div>
-                {isDsOfficial && (
-                  <div className="cy-model-field cy-model-vision-action"><span>{t("settingsPage.modelSettings.dsFilesQuota")}</span>
-                    <span className="cy-model-ds-quota">
-                      {dsQuota
-                        ? t("settingsPage.modelSettings.dsQuotaText", { count: dsQuota.count, quotaCount: dsQuota.quotaCount, gib: (dsQuota.totalBytes / 1024 / 1024 / 1024).toFixed(2), quotaGib: (dsQuota.quotaBytes / 1024 / 1024 / 1024).toFixed(0) })
-                        : t("settingsPage.modelSettings.dsQuotaIdle")}
-                      <Button size="small" loading={dsBusy === "quota"} onClick={() => void refreshDsQuota()}>{t("settingsPage.modelSettings.dsQuotaRefresh")}</Button>
-                      <Button size="small" loading={dsBusy === "cleanup"} disabled={!dsQuota || (dsQuota.byteUsage < 0.8 && dsQuota.countUsage < 0.8)} onClick={() => void runDsCleanup()}>{t("settingsPage.modelSettings.dsCleanup")}</Button>
-                    </span>
-                    {(dsQuota && (dsQuota.byteUsage >= 0.8 || dsQuota.countUsage >= 0.8)) && <small>{t("settingsPage.modelSettings.dsQuotaWarning")}</small>}
-                    {dsStatus && <small>{dsStatus}</small>}
-                  </div>
-                )}
               </div>
               <Collapse className="cy-model-advanced" items={[{
                 key: "advanced",

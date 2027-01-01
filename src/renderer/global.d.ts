@@ -139,6 +139,9 @@ interface SettingsWindowApi {
     modelOptions?: Record<string, { contextWindowTokens?: number; multimodal?: boolean }>;
     /** 档案内可切换的模型清单；缺省 = 单模型档案（编辑页按 [model] 展示） */
     models?: string[];
+    dsFilesAutoCleanup?: boolean;
+    dsFilesWarnThreshold?: number;
+    dsFilesCleanupThreshold?: number;
   }>; defaultModelProfileId?: string }>;
   saveModelProfile: (profile: {
     id?: string;
@@ -153,6 +156,9 @@ interface SettingsWindowApi {
     multimodal?: boolean;
     modelOptions?: Record<string, { contextWindowTokens?: number; multimodal?: boolean }>;
     models?: string[];
+    dsFilesAutoCleanup?: boolean;
+    dsFilesWarnThreshold?: number;
+    dsFilesCleanupThreshold?: number;
   }) => Promise<{ added: boolean; profiles: unknown[]; defaultModelProfileId?: string }>;
   deleteModelProfile: (id: string) => Promise<unknown>;
   setDefaultModelProfile: (id: string) => Promise<unknown>;
@@ -185,8 +191,8 @@ interface SettingsWindowApi {
     manualReasoning?: import("../shared/manual-reasoning").ManualReasoningConfig;
   }) => Promise<Record<string, unknown>>;
   testVision: (config: { baseUrl: string; apiKey: string; model: string }) => Promise<{ ok: boolean; latency?: number; sample?: string; error?: string }>;
-  dsFilesQuota: (config: { baseUrl: string; apiKey: string }) => Promise<{ ok: boolean; quota?: { count: number; totalBytes: number; quotaBytes: number; quotaCount: number; byteUsage: number; countUsage: number }; error?: string }>;
-  dsFilesCleanup: (config: { baseUrl: string; apiKey: string; protectedIds?: string[] }) => Promise<{ ok: boolean; result?: { deleted: number; freedBytes: number; byteUsage: number; countUsage: number }; error?: string }>;
+  dsFilesQuota: (config: { profileId?: string; baseUrl: string; apiKey: string }) => Promise<{ ok: boolean; quota?: { count: number; totalBytes: number; quotaBytes: number; quotaCount: number; byteUsage: number; countUsage: number }; error?: string }>;
+  dsFilesCleanup: (config: { profileId?: string; baseUrl: string; apiKey: string }) => Promise<{ ok: boolean; result?: { deleted: number; failed: number; freedBytes: number; byteUsage: number; countUsage: number; reachedTarget: boolean }; error?: string }>;
   getTimeoutSettings: () => Promise<import("../shared/timeout-types").TimeoutSettings>;
   saveTimeoutSettings: (config: Partial<import("../shared/timeout-types").TimeoutSettings>) => Promise<import("../shared/timeout-types").TimeoutSettings>;
 }

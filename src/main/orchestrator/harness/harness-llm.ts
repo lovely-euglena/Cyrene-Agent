@@ -84,7 +84,7 @@ export async function callLLM(
   const effectiveChatRequest = adapter.applyCacheHints?.(baseRequest, vendorConfig) ?? baseRequest;
   // 审查修复（!236 P0-1）：harness 路径接入 DS Files 大图预处理（此前只有 chat-loop
   // 接了，工具密集模式的大图仍走内联通道）。
-  const chatRequest = await adapter.prepareRequest?.(effectiveChatRequest, vendorConfig) ?? effectiveChatRequest;
+  const chatRequest = await adapter.prepareRequest?.(effectiveChatRequest, vendorConfig, { signal }) ?? effectiveChatRequest;
 
   const recordResponseUsage = (response: ChatResponse): ChatResponse => {
     recordRequest(vendorConfig.model);

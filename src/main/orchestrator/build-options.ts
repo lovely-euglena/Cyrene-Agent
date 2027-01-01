@@ -43,6 +43,7 @@ import {
 } from "../chat-time-context";
 import { perf } from "../perf-trace";
 import { debugLog } from "../agent-log";
+import { resolveDsFilesPolicy } from "../../shared/deepseek-files";
 import { buildResponseContext } from "../cita/context-package";
 import {
   STYLE_IDS,
@@ -273,6 +274,10 @@ export interface ModelSettingsLite {
   /** 主模型请求的额外重试次数；旧设置回退到 5。 */
   modelRequestMaxRetries?: number;
   memoryMode?: "vector" | "summary" | "wiki" | "off";
+  /** 当前档案 DeepSeek Files 配额管理设置（#207）。 */
+  dsFilesAutoCleanup?: boolean;
+  dsFilesWarnThreshold?: number;
+  dsFilesCleanupThreshold?: number;
 }
 
 export interface StyleSettingsLite {
@@ -1066,6 +1071,8 @@ export async function buildAgentRunOptions(
         manualReasoning: settings.manualReasoning,
         contextWindowTokens: settings.contextWindowTokens ?? 256000,
         modelRequestMaxRetries: settings.modelRequestMaxRetries ?? 5,
+        conversationId,
+        dsFilesPolicy: resolveDsFilesPolicy(settings),
       },
       maxParallelToolCalls: typeof generalSettings.maxParallelToolCalls === "number"
         ? Math.max(1, Math.min(MAX_PARALLEL_TOOL_CALLS, Math.trunc(generalSettings.maxParallelToolCalls)))

@@ -59,11 +59,18 @@ export class OpenAICompatAdapter implements ChatVendorAdapter {
    * 换 file_id 引用（64 MiB 上限不受 32 MiB 内联限制；失败逐块回退 base64 并留痕）。
    * 非 DS 通道原样返回；chat-loop 在 buildRequest 前调用。
    */
-  async prepareRequest(request: ChatRequest, cfg: VendorConfig): Promise<ChatRequest> {
+  async prepareRequest(request: ChatRequest, cfg: VendorConfig, options?: { signal?: AbortSignal }): Promise<ChatRequest> {
     const result = await prepareDeepSeekFileImages(
       request as unknown as { messages?: Array<Record<string, unknown>> },
       cfg.baseUrl,
       cfg.apiKey,
+      fetch,
+      undefined,
+      {
+        sessionId: cfg.conversationId,
+        policy: cfg.dsFilesPolicy,
+        signal: options?.signal,
+      },
     );
     return (result.request as unknown as ChatRequest) ?? request;
   }

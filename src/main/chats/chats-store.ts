@@ -32,6 +32,10 @@ import {
 } from "../../shared/chat-types";
 import type { ContextUsageSnapshot } from "../../shared/context-usage";
 import { normalizeBrowserElementSelection } from "../../shared/browser-panel-types";
+import {
+  configureDeepSeekFileReferenceStore,
+  unregisterDeepSeekFileReferencesForSession,
+} from "../orchestrator/vendors/deepseek-file-refs";
 
 const ROOT_DIR_NAME = "cyrene-chats";
 const SESSIONS_SUBDIR = "sessions";
@@ -330,6 +334,7 @@ export function initialize(): void {
   rootDir = path.join(app.getPath("userData"), ROOT_DIR_NAME);
   sessionsDir = path.join(rootDir, SESSIONS_SUBDIR);
   indexPath = path.join(rootDir, INDEX_FILE);
+  configureDeepSeekFileReferenceStore(rootDir);
   ensureDirs();
   migrateLegacySessions();
   indexCache = readIndexFromDisk();
@@ -1377,7 +1382,9 @@ export function deleteSession(id: string): boolean {
   }
   const inIndex = indexCache.some((m) => m.id === id);
   if (inIndex) removeMetaById(id);
-  return fileExisted || inIndex;
+  const deleted = fileExisted || inIndex;
+  if (deleted) unregisterDeepSeekFileReferencesForSession(id);
+  return deleted;
 }
 
 // 返回最新一条会话的 id（按 updatedAt 排）；列表为空返回 null。

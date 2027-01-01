@@ -76,6 +76,8 @@ export async function prepareHarnessRun(
     explicitTransport: options.settings.explicitTransport,
     reasoning: options.settings.reasoning,
     manualReasoning: options.settings.manualReasoning,
+    conversationId: options.conversationId ?? options.settings.conversationId,
+    dsFilesPolicy: options.settings.dsFilesPolicy,
   };
 
   const tools = [...(options.capabilities?.tools ?? options.tools ?? toolRegistry.getEnabledTools())];
