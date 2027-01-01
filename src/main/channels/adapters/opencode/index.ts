@@ -48,6 +48,11 @@ export class OpencodeChannelAdapter extends EventEmitter implements ChannelAdapt
   private abort: AbortController | null = null;
   /** Cyrene 会话 → opencode sessionID 投影（#271 接入层 2）。 */
   private sessionMap = new Map<string, string>();
+  /** 已投递的 SSE part.id（流式增量去重；上限清理防膨胀）。 */
+  private seenPartIds = new Set<string>();
+  private seenPartOrder: string[] = [];
+  /** messageID → role（入站过滤 user 回流；message.updated 事件维护）。 */
+  private messageRoles = new Map<string, string>();
   private status: ChannelStatus = { enabled: false, phase: "offline", message: "not started" };
 
   constructor(cfg: OpencodeServeConfig = {}) {
@@ -101,7 +106,7 @@ export class OpencodeChannelAdapter extends EventEmitter implements ChannelAdapt
       };
       const res = await fetch(`${this.baseUrl}/session/${sessionId}/message`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...this.authHeaders() },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(20_000),
       });
@@ -119,7 +124,7 @@ export class OpencodeChannelAdapter extends EventEmitter implements ChannelAdapt
     if (!this.baseUrl) throw new Error("not started");
     const res = await fetch(`${this.baseUrl}/session`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...this.authHeaders() },
       body: JSON.stringify({ title: `cyrene:${chatId}` }),
       signal: AbortSignal.timeout(15_000),
     });
@@ -129,17 +134,31 @@ export class OpencodeChannelAdapter extends EventEmitter implements ChannelAdapt
     return info.id;
   }
 
+  /**
+   * Basic 鉴权头（opencode serve 设 OPENCODE_SERVER_PASSWORD 后对全部端点生效，
+   * 用户名默认 `opencode`）。集中构造，所有 fetch 统一携带；密码不落日志。
+   */
+  private authHeaders(): Record<string, string> {
+    if (!this.cfg.serverPassword) return {};
+    const cred = Buffer.from(`opencode:${this.cfg.serverPassword}`).toString("base64");
+    return { authorization: `Basic ${cred}` };
+  }
+
   /** spawn `opencode serve`，从 stdout 解析 `listening on http://host:port`。 */
   private spawnServe(): Promise<string> {
     const bin = this.cfg.binPath ?? "opencode";
     const hostname = this.cfg.hostname ?? "127.0.0.1";
     const port = this.cfg.port ?? 0;
+    // env 最小白名单（审查 P1：不透传主进程全部环境——各类 API Key/token 不得泄给外部二进制）
+    const minimalEnv: Record<string, string> = {};
+    for (const key of ["PATH", "HOME", "USER", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "SystemRoot", "APPDATA", "LOCALAPPDATA"]) {
+      const v = process.env[key];
+      if (v !== undefined) minimalEnv[key] = v;
+    }
+    if (this.cfg.serverPassword) minimalEnv.OPENCODE_SERVER_PASSWORD = this.cfg.serverPassword;
     return new Promise((resolve, reject) => {
       const child = spawn(bin, ["serve", "--hostname", hostname, "--port", String(port)], {
-        env: {
-          ...process.env,
-          ...(this.cfg.serverPassword ? { OPENCODE_SERVER_PASSWORD: this.cfg.serverPassword } : {}),
-        },
+        env: minimalEnv,
         stdio: ["ignore", "pipe", "pipe"],
       });
       this.child = child;
@@ -172,7 +191,10 @@ export class OpencodeChannelAdapter extends EventEmitter implements ChannelAdapt
 
   private async probe(): Promise<void> {
     if (!this.baseUrl) throw new Error("no base url");
-    const res = await fetch(`${this.baseUrl}/session`, { signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(`${this.baseUrl}/session`, {
+      signal: AbortSignal.timeout(10_000),
+      headers: this.authHeaders(),
+    });
     if (!res.ok) throw new Error(`probe ${res.status}`);
   }
 
@@ -186,7 +208,10 @@ export class OpencodeChannelAdapter extends EventEmitter implements ChannelAdapt
   private async consumeEvents(signal: AbortSignal): Promise<void> {
     while (!signal.aborted && this.baseUrl) {
       try {
-        const res = await fetch(`${this.baseUrl}/event`, { signal, headers: { accept: "text/event-stream" } });
+        const res = await fetch(`${this.baseUrl}/event`, {
+          signal,
+          headers: { accept: "text/event-stream", ...this.authHeaders() },
+        });
         if (!res.body) return;
         await this.drainEventStream(res.body);
       } catch {
@@ -235,16 +260,41 @@ export class OpencodeChannelAdapter extends EventEmitter implements ChannelAdapt
       this.emit("session-error", evt.properties);
       return;
     }
+    if (evt.type === "message.updated" && evt.properties) {
+      // 维护 messageID → role 映射（入站过滤 user 消息回流：send() 发出的用户文本经 SSE 回流）
+      const info = (evt.properties as { info?: { id?: string; role?: string } }).info;
+      if (info?.id) this.messageRoles.set(info.id, info.role ?? "unknown");
+      if (this.messageRoles.size > 2000) {
+        const first = this.messageRoles.keys().next().value;
+        if (first) this.messageRoles.delete(first);
+      }
+    }
     if (evt.type !== "message.part.updated" || !evt.properties) return;
-    const part = evt.properties.part as { type?: string; text?: string } | undefined;
+    // 事件属性：messageID 判角色归属（message.updated 的 info.role 在 user 侧时为用户消息回流）
+    const props = evt.properties as { sessionID?: string; part?: unknown; info?: { role?: string } };
+    const part = props.part as { id?: string; messageID?: string; type?: string; text?: string; synthetic?: boolean; ignored?: boolean } | undefined;
     if (!part || part.type !== "text" || !part.text) return;
-    const sessionID = (evt.properties as { sessionID?: string }).sessionID;
+    // 过滤 synthetic/ignored 片段（opencode 对工具回显等场景会标 synthetic）
+    if (part.synthetic || part.ignored) return;
+    // 过滤用户消息回流（send() 发出的用户文本会经 SSE 回流；role 由 message.updated 维护）
+    if (part.messageID && this.messageRoles.get(part.messageID) === "user") return;
+    const sessionID = props.sessionID;
     if (!sessionID) return;
     const chatId = this.reverseSession(sessionID);
     if (!chatId || !this.onMessage) return;
+    // part.id 去重：同一 part 多次 updated（流式增量）只投递最终文本，防重复入站
+    if (part.id) {
+      if (this.seenPartIds.has(part.id)) return;
+      this.seenPartIds.add(part.id);
+      this.seenPartOrder.push(part.id);
+      if (this.seenPartOrder.length > 2000) {
+        const evict = this.seenPartOrder.splice(0, 500);
+        for (const id of evict) this.seenPartIds.delete(id);
+      }
+    }
     const incoming: IncomingMessage = {
       channel: this.id,
-      messageId: `oc-${sessionID}-${Date.now()}`,
+      messageId: `oc-${sessionID}-${part.id ?? Date.now()}`,
       senderId: sessionID,
       senderName: "opencode",
       chatId,

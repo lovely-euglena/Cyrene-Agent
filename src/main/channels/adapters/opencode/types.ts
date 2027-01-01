@@ -1,5 +1,6 @@
 // OpenCode 渠道协议面 —— 与 opencode serve HTTP API（OpenAPI /doc）对齐的请求/事件类型。
-// 端点形态以 1.19.6 实测为准（#271）：POST /session、POST /session/{id}/message、GET /event（SSE）。
+// 端点形态：POST /session、POST /session/{id}/message 已由 #271 实测（1.19.6）；
+// GET /event（SSE）为 OpenAPI /doc 声明形态，**待真网实测**（#271 未覆盖该端点）。
 // 只声明本渠道消费的子集；字段缺失视为可选（opencode 版本演进不破坏本适配器）。
 
 /** opencode 会话对象（POST /session 响应的投影子集）。 */
