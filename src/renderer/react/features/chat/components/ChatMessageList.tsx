@@ -36,6 +36,7 @@ import { WeatherCard } from "./weather/WeatherCard";
 import { buildAskUserQa, buildFlatRunTimeline, countRoundChangedFiles, describeToolExecution, resolveAgentRoundTitle } from "./agent-rounds";
 import { TaskDelegationRow } from "./TaskDelegationRow";
 import { extractFileChanges, FileChangeCard } from "./FileChangeCard";
+import { collectRoundFileChanges, resolveToolChangeDisposition } from "./turn-file-changes";
 import { FileLinkContext, type FileLinkEnv } from "./FileLinkContext";
 import { ReviewPanel } from "./ReviewPanel";
 import { reportChatPerfRender } from "./chat-perf-probe";
@@ -779,27 +780,13 @@ function RunActivityContent({
   );
 }
 
-function ToolExecutionContent({ tools }: { tools: ToolExecutionRecord[] }) {
+export function ToolExecutionContent({ tools }: { tools: ToolExecutionRecord[] }) {
   const { t } = useTranslation();
   // issue #174（学习 OpenCode turn-diffs）：一个回合内多次文件编辑聚合为
   // 一张变更卡——同文件取最后一次（最终态），不再每工具一张卡散落时间线。
-  const changeTools = tools.filter((tool) => {
-    if (tool.changes?.length) return true;
-    return tool.result ? extractFileChanges(tool.result) !== null : false;
-  });
-  const mergedChanges = new Map<string, ToolFileChange>();
-  for (const tool of changeTools) {
-    const parsed = tool.changes?.length ? tool.changes : (tool.result ? extractFileChanges(tool.result) : null) ?? [];
-    for (const change of parsed) {
-      // 聚合键按文件归一（后一次覆盖前一次，保留最终态）——kind:file 键会让同一文件
-      // 先 added 后 modified 留两行、统计重复累加（审查 P1-1①）
-      mergedChanges.set(change.file, change);
-    }
-  }
-  const roundChanges = [...mergedChanges.values()];
-  // 聚合卡触发按「带变更的工具数」而非合并后条数——同文件同 kind 连续两次编辑会被
-  // 覆盖成 1 条，按条数判定则聚合卡不渲染、工具卡散落（审查 P1-1②）
-  const shouldAggregate = changeTools.length > 1;
+  const { roundChanges, shouldAggregate } = collectRoundFileChanges(tools);
+  const roundInsertions = roundChanges.reduce((sum, c) => sum + c.insertions, 0);
+  const roundDeletions = roundChanges.reduce((sum, c) => sum + c.deletions, 0);
   return (
     <section className="cy-tool-executions" aria-label={t("messageList.toolExecutionsAria")}>
       {/* 工具卡一律默认折叠：只露标题和状态，输出细节由用户点开查看 */}
@@ -808,24 +795,23 @@ function ToolExecutionContent({ tools }: { tools: ToolExecutionRecord[] }) {
         line="dashed"
         items={[
           // 聚合卡置于回合顶部（OpenCode 同款：turn 级"已改文件"块）；单工具场景
-          // 工具卡自身保留完整卡，不重复渲染
+          // 工具卡自身保留完整卡，不重复渲染。摘要已在标题/描述展示，内容卡隐藏头部。
           ...(shouldAggregate ? [{
             key: "__round-changes__",
             title: t("fileChange.summary", { count: roundChanges.length }),
             description: (
               <span className="cy-tool-executions__description">
-                <span className="cy-file-change-card__stat is-add">+{roundChanges.reduce((sum, c) => sum + c.insertions, 0)}</span>
-                <span className="cy-file-change-card__stat is-remove">−{roundChanges.reduce((sum, c) => sum + c.deletions, 0)}</span>
+                <span className="cy-file-change-card__stat is-add">+{roundInsertions}</span>
+                <span className="cy-file-change-card__stat is-remove">−{roundDeletions}</span>
               </span>
             ),
             status: "success" as const,
             collapsible: true,
-            content: <FileChangeCard changes={roundChanges} />,
+            content: <FileChangeCard changes={roundChanges} hideHeader />,
           }] as ThoughtChainItemType[] : []),
           ...(tools.map((tool): ThoughtChainItemType => {
             const presentation = describeToolExecution(tool);
-            const parsed = tool.changes?.length ? tool.changes : tool.result ? extractFileChanges(tool.result) : null;
-            const absorbIntoRound = shouldAggregate && parsed !== null;
+            const { absorbIntoRound, collapsible } = resolveToolChangeDisposition(tool, shouldAggregate);
             return {
               key: tool.id,
               title: presentation.label,
@@ -837,7 +823,7 @@ function ToolExecutionContent({ tools }: { tools: ToolExecutionRecord[] }) {
               ),
               status: tool.status === "running" ? "loading" : tool.status === "error" ? "error" : "success",
               blink: tool.status === "running",
-              collapsible: tool.name === "run_shell" || Boolean(tool.result || tool.changes),
+              collapsible,
               content: tool.name === "run_shell"
                 ? <CommandTerminal tool={tool} />
                 : absorbIntoRound

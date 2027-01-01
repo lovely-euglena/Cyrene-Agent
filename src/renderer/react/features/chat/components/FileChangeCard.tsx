@@ -18,13 +18,38 @@ import { getSyntaxHighlighter, syntaxLanguageForFile, syntaxThemeForUi } from ".
 
 // issue #174（学习 OpenCode fileDiffCache）：高亮结果 LRU 缓存（16 条上限，
 // key = 文件+主题+diff 指纹）——重复展开/切回不再重算 shiki。
-const HIGHLIGHT_CACHE_LIMIT = 16;
+export const HIGHLIGHT_CACHE_LIMIT = 16;
 const highlightCache = new Map<string, ThemedToken[][]>();
 export function cacheHighlightKey(file: string, theme: string, lines: ToolDiffLine[]): string {
   // 指纹包含全部行内容（type+text）——首末行+行数指纹在同文件同行数只改中间行的
   // 覆盖写场景会碰撞，命中后渲染旧 diff 文本（审查 P1-2）
   const fingerprint = `${lines.length}\0` + lines.map((l) => `${l.type}\u0001${l.text}`).join("\0");
   return `${file}\0${theme}\0${fingerprint}`;
+}
+
+/** LRU 命中：先 delete 再 set 移到队尾（最近使用），未命中返回 undefined。 */
+export function getCachedHighlight(key: string): ThemedToken[][] | undefined {
+  const cached = highlightCache.get(key);
+  if (!cached) return undefined;
+  highlightCache.delete(key);
+  highlightCache.set(key, cached);
+  return cached;
+}
+
+/** LRU 写入：新条目进队尾，超上限淘汰队首（最久未使用）。 */
+export function putCachedHighlight(key: string, tokens: ThemedToken[][]): void {
+  if (highlightCache.has(key)) highlightCache.delete(key);
+  highlightCache.set(key, tokens);
+  while (highlightCache.size > HIGHLIGHT_CACHE_LIMIT) {
+    const oldest = highlightCache.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    highlightCache.delete(oldest);
+  }
+}
+
+/** 测试隔离用：清空模块级高亮缓存。 */
+export function clearHighlightCache(): void {
+  highlightCache.clear();
 }
 
 // 大 diff 懒高亮分支已撤下（审查 P0：上游数据链单文件 diff 截断 60 行，>400 不可达；
@@ -78,7 +103,7 @@ function joinDisplayPath(workspaceRoot: string, relPath: string): string {
   return `${workspaceRoot}/${relPath}`;
 }
 
-export function FileChangeCard({ changes }: { changes: ToolFileChange[] }) {
+export function FileChangeCard({ changes, hideHeader = false }: { changes: ToolFileChange[]; hideHeader?: boolean }) {
   const { t } = useTranslation();
   // 文件卡片挂在消息列表里，经 FileLinkContext 拿到会话与工作区环境
   const { sessionId, workspaceRoot } = useContext(FileLinkContext);
@@ -115,13 +140,15 @@ export function FileChangeCard({ changes }: { changes: ToolFileChange[] }) {
   const totalDel = changes.reduce((sum, c) => sum + c.deletions, 0);
   return (
     <section className="cy-file-change-card" aria-label={t("fileChange.panelAria")}>
-      <header className="cy-file-change-card__summary">
-        <span className="cy-file-change-card__title">
-          {t("fileChange.summary", { count: changes.length })}
-        </span>
-        <span className="cy-file-change-card__stat is-add">+{totalAdd}</span>
-        <span className="cy-file-change-card__stat is-remove">−{totalDel}</span>
-      </header>
+      {!hideHeader && (
+        <header className="cy-file-change-card__summary">
+          <span className="cy-file-change-card__title">
+            {t("fileChange.summary", { count: changes.length })}
+          </span>
+          <span className="cy-file-change-card__stat is-add">+{totalAdd}</span>
+          <span className="cy-file-change-card__stat is-remove">−{totalDel}</span>
+        </header>
+      )}
       {changes.map((change) => (
         <FileChangeRow
           key={`${change.kind}:${change.file}`}
@@ -182,29 +209,19 @@ function FileChangeRow({
     }
     let cancelled = false;
     const cacheKey = cacheHighlightKey(change.file, uiTheme, diffLines);
-    const cached = highlightCache.get(cacheKey);
+    const cached = getCachedHighlight(cacheKey);
     if (cached) {
-      // LRU：命中刷新顺序（delete+set 移到队尾）——不刷新则淘汰按插入序，实为 FIFO（审查 P0）
-      highlightCache.delete(cacheKey);
-      highlightCache.set(cacheKey, cached);
       setHighlightedLines(cached);
       return () => {};
     }
     setHighlightedLines(null);
-    // issue #174（学习 OpenCode）：大 diff 懒高亮——超过阈值的展开只高亮前
-    // HIGHLIGHT_LIMIT 行（其余原样等宽着色），避免大文件展开卡死渲染线程。
     const code = diffLines.map((line) => line.type === "hunk" ? "" : line.text).join("\n");
     getSyntaxHighlighter()
       .then((highlighter) => highlighter.codeToTokens(code, { lang: language, theme: syntaxThemeForUi(uiTheme) }))
       .then((highlight) => {
         if (cancelled) return;
         const tokens = highlight.tokens;
-        highlightCache.set(cacheKey, tokens);
-        if (highlightCache.size > HIGHLIGHT_CACHE_LIMIT) {
-          // LRU：命中时先 delete 再 set（原实现淘汰最早插入项，是 FIFO——审查 P1-2）
-          const eldest = highlightCache.keys().next().value as string;
-          if (eldest !== undefined) highlightCache.delete(eldest);
-        }
+        putCachedHighlight(cacheKey, tokens);
         setHighlightedLines(tokens);
       })
       .catch(() => {
@@ -269,7 +286,7 @@ function DiffLineView({ line, tokens }: { line: ToolDiffLine; tokens?: ThemedTok
     <div className={`cy-file-change-card__line is-${line.type}`}>
       <span className="cy-file-change-card__marker" aria-hidden="true">{marker}</span>
       <span className="cy-file-change-card__text">
-        {tokens
+        {tokens && tokens.length > 0
           ? tokens.map((token, index) => <span key={index} style={token.color ? { color: token.color } : undefined}>{token.content}</span>)
           : line.text || " "}
       </span>
