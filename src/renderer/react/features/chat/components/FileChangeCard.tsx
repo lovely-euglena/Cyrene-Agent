@@ -184,6 +184,9 @@ function FileChangeRow({
     const cacheKey = cacheHighlightKey(change.file, uiTheme, diffLines);
     const cached = highlightCache.get(cacheKey);
     if (cached) {
+      // LRU：命中刷新顺序（delete+set 移到队尾）——不刷新则淘汰按插入序，实为 FIFO（审查 P0）
+      highlightCache.delete(cacheKey);
+      highlightCache.set(cacheKey, cached);
       setHighlightedLines(cached);
       return () => {};
     }

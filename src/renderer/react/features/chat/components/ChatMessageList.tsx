@@ -797,7 +797,6 @@ function ToolExecutionContent({ tools }: { tools: ToolExecutionRecord[] }) {
     }
   }
   const roundChanges = [...mergedChanges.values()];
-  const singleToolChanges = changeTools.length === 1 ? roundChanges : [];
   // 聚合卡触发按「带变更的工具数」而非合并后条数——同文件同 kind 连续两次编辑会被
   // 覆盖成 1 条，按条数判定则聚合卡不渲染、工具卡散落（审查 P1-1②）
   const shouldAggregate = changeTools.length > 1;
@@ -845,7 +844,7 @@ function ToolExecutionContent({ tools }: { tools: ToolExecutionRecord[] }) {
                   // 已并入回合聚合卡：不再重复渲染逐工具 diff 卡
                   ? undefined
                   : (tool.result || tool.changes)
-                    ? <ToolResultContent tool={tool} result={tool.result} changes={singleToolChanges.length === 1 ? singleToolChanges : tool.changes} />
+                    ? <ToolResultContent tool={tool} result={tool.result} changes={tool.changes} />
                     : undefined,
             };
           })),
