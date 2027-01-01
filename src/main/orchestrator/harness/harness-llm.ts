@@ -77,6 +77,7 @@ export async function callLLM(
     tools: normalizeToolSpecsForCache(tools),
     stream: true,
     ...(requestMaxTokens !== undefined ? { maxTokens: requestMaxTokens } : {}),
+    ...deriveServerTools(vendorConfig),
     promptLayers: composed.metadata,
   };
   // 缓存路由 hints（Kimi prompt_cache_key 等）：此前只有 ChatLoop / 压缩摘要链路注入，
@@ -277,4 +278,15 @@ export async function summarizeHistory(
     signal,
     onStatus: retryOptions.onStatus,
   });
+}
+
+/**
+ * 服务端托管工具装配（审查 P0-1：此前全仓无生产写入方，deepseek_web_search 永不下发）。
+ * 配置来源：VendorConfig.serverTools（厂商能力表声明）；adapter 读 req.serverTools append 进 wire tools。
+ * readUrl 暂不派生——回传链待真网校准（#253）。
+ */
+export function deriveServerTools(vendorConfig: VendorConfig): Pick<ChatRequest, "serverTools"> {
+  const switches = vendorConfig.serverTools;
+  if (!switches?.webSearch) return {};
+  return { serverTools: [{ type: "deepseek_web_search" }] };
 }

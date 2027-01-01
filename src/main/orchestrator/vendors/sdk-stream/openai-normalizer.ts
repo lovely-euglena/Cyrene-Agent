@@ -31,6 +31,9 @@ function normalizeToolCalls(value: unknown): UnifiedStreamDelta[] {
 
   for (const item of value) {
     if (!isRecord(item) || typeof item.index !== "number" || !Number.isInteger(item.index)) continue;
+    // 非 function 项（服务端托管工具 type:"read_link" 等）不走 FC 解析——
+    // 否则产出空名 _start，finish 补 _end 后 accumulator 抛 E_TOOL_CALL_INCOMPLETE（审查 P1-2）
+    if (typeof item.type === "string" && item.type !== "function" && item.type !== "") continue;
     const id = nonEmptyString(item.id);
     const fn = isRecord(item.function) ? item.function : undefined;
     const nameDelta = fn ? nonEmptyString(fn.name) : undefined;
@@ -75,14 +78,16 @@ function serverToolCallDeltas(delta: Record<string, unknown>): UnifiedStreamDelt
       ...(typeof signature === "string" && signature ? { signature } : {}),
     });
   };
+  // #253 回传规则：历史只回传 kind=read_link 的调用；搜索调用（web_search）与结果块不回传。
   if (isRecord(delta.server_tool_use)) {
     const u = delta.server_tool_use;
-    push(u.id ?? u.call_id, u.tool ?? u.name, u.input, u.signature);
+    if ((u.tool ?? u.name) === "read_link") push(u.id ?? u.call_id, u.tool ?? u.name, u.input, u.signature);
   }
   if (Array.isArray(delta.tool_calls)) {
     for (const tc of delta.tool_calls) {
       if (!isRecord(tc)) continue;
       if (typeof tc.type === "string" && tc.type !== "function" && tc.type !== "") {
+        if (tc.type !== "read_link") continue; // web_search 等不进 trace
         push(tc.id ?? tc.call_id, tc.type, tc.input ?? tc.arguments, tc.signature);
       }
     }

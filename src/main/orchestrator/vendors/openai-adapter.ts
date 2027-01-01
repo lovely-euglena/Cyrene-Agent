@@ -32,12 +32,16 @@ function toWireMessages(messages: ChatMessage[]): unknown[] {
     const wire: Record<string, unknown> = { role: "assistant", content: m.content || null };
     // 服务端托管工具往返块原样回传（signature 是服务端续接凭证，不做任何加工——issue #253）
     if (m.serverToolTrace && m.serverToolTrace.length > 0) {
-      wire.server_tool_use = m.serverToolTrace.map((t) => ({
-        type: t.tool,
-        ...(t.callId !== undefined ? { id: t.callId } : {}),
-        ...(t.input !== undefined ? { input: t.input } : {}),
-        ...(t.signature !== undefined ? { signature: t.signature } : {}),
-      }));
+      // #253 回传规则：只回传 read_link（搜索调用/结果不回传）；字段原样保留
+      const replayable = m.serverToolTrace.filter((t) => t.tool === "read_link");
+      if (replayable.length > 0) {
+        wire.server_tool_use = replayable.map((t) => ({
+          type: t.tool,
+          ...(t.callId !== undefined ? { id: t.callId } : {}),
+          ...(t.input !== undefined ? { input: t.input } : {}),
+          ...(t.signature !== undefined ? { signature: t.signature } : {}),
+        }));
+      }
     }
     if (m.toolCalls && m.toolCalls.length > 0) {
       wire.tool_calls = m.toolCalls.map(tc => ({
