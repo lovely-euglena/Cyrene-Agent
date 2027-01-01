@@ -130,8 +130,11 @@
 /* 删除按钮（v1.3.5 吸收 ddacb1af）：卡片右上角 × */
 .cy-sticker-modal__delete {
   position: absolute;
+  /* 错位到开关胶囊（top:10 right:10 36×20）之外——原 6/6 与其重叠 16×16px，
+     hover 截获开关左半点击误触删除（审查 P1） */
   top: 6px;
-  right: 6px;
+  left: 6px;
+  right: auto;
   width: 20px;
   height: 20px;
   border: none;

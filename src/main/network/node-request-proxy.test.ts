@@ -170,3 +170,46 @@ describe("真实的 http.setGlobalProxyFromEnv：全局 fetch 的代理与本机
     expect(proxied).toEqual(["generativelanguage.example.invalid:80"]);
   });
 });
+
+describe("NO_PROXY=* 全直连语义（审查 P1 回归——上游 7901d822 用例移植）", () => {
+  it("NO_PROXY=* → 返回 *（undici 仅整值 * 时通配）", () => {
+    expect(noProxyWithLocal({ NO_PROXY: "*" })).toBe("*");
+  });
+
+  it("no_proxy=* 同样返回 *", () => {
+    expect(noProxyWithLocal({ no_proxy: "*" })).toBe("*");
+  });
+
+  it("列表内含 * 与其他项 → 仍归一为 *（列表内 * 只是普通 hostname 永不命中）", () => {
+    expect(noProxyWithLocal({ NO_PROXY: "example.com,*,localhost" })).toBe("*");
+  });
+
+  it("无 * 时保留用户列表 + 本机地址", () => {
+    expect(noProxyWithLocal({ NO_PROXY: "corp.internal" })).toBe("corp.internal,localhost,127.0.0.1,[::1],::1");
+  });
+});
+
+describe("代理日志脱敏（审查 P1 回归）", () => {
+  it("含凭据的代理地址在返回值中脱敏", async () => {
+    const { applyNodeRequestProxy } = await import("./node-request-proxy");
+    const result = await applyNodeRequestProxy({
+      env: { HTTPS_PROXY: "http://user:secret@127.0.0.1:7890" },
+      resolveProxy: async () => "DIRECT",
+      setGlobalProxyFromEnv: () => undefined,
+    });
+    expect(result.source).toBe("env");
+    expect(result.proxy).not.toContain("secret");
+    expect(result.proxy).toContain("***");
+  });
+
+  it("系统代理分支同样脱敏", async () => {
+    const { applyNodeRequestProxy } = await import("./node-request-proxy");
+    const result = await applyNodeRequestProxy({
+      env: {},
+      resolveProxy: async () => "PROXY user:pass@10.0.0.1:8080",
+      setGlobalProxyFromEnv: () => undefined,
+    });
+    expect(result.source).toBe("system");
+    expect(result.proxy).not.toContain("pass");
+  });
+});
