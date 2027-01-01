@@ -34,4 +34,7 @@
              CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="CyreneVoice.Tests" />
+  </ItemGroup>
 </Project>

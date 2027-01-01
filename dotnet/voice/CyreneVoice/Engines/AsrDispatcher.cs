@@ -22,7 +22,14 @@ internal sealed class AsrDispatcher : IDisposable
     private readonly Dictionary<string, ClientWebSocket> _sockets = new();
     private readonly Dictionary<string, string> _mosslandTasks = new();
     // deepseek：缓冲式会话（官方一次性接口 ≤120s/≤8MiB；config+PCM 累积，Stop 封 WAV 整段上传）
-    private readonly Dictionary<string, (string Config, MemoryStream Pcm, int TotalMs)> _deepseekBuffers = new();
+    // 引用类型会话对象（值元组经 TryGetValue 取副本，TotalMs += 只改副本——120s 限额曾因此恒不生效）
+    private sealed class DeepSeekSession
+    {
+        public string Config = "";
+        public MemoryStream Pcm = new();
+        public int TotalMs;
+    }
+    private readonly Dictionary<string, DeepSeekSession> _deepseekBuffers = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     public AsrDispatcher(SendFrame send) => _send = send;
@@ -40,8 +47,15 @@ internal sealed class AsrDispatcher : IDisposable
                 _send(new { op = "asr_ready", callId, engine });
                 break;
             case "deepseek":
-                _deepseekBuffers[callId] = (root.GetProperty("config").GetRawText(),
-                    new MemoryStream(), 0);
+                // 重复 Start：先释放旧会话缓冲
+                if (_deepseekBuffers.Remove(callId, out var oldDs))
+                {
+                    oldDs.Pcm.Dispose();
+                }
+                _deepseekBuffers[callId] = new DeepSeekSession
+                {
+                    Config = root.GetProperty("config").GetRawText(),
+                };
                 _send(new { op = "asr_ready", callId, engine });
                 break;
             default:
@@ -118,11 +132,16 @@ internal sealed class AsrDispatcher : IDisposable
         // deepseek：缓冲式（VAD 门控在宿主侧；帧 32B/ms @16kHz16bitmono）
         if (_deepseekBuffers.TryGetValue(callId, out var buf))
         {
-            var pcm = Convert.FromBase64String(pcmBase64);
-            buf.Pcm.Write(pcm);
-            buf.TotalMs += pcm.Length / 32;
+            var dsPcm = Convert.FromBase64String(pcmBase64);
+            buf.TotalMs += dsPcm.Length / 32;
             if (buf.TotalMs > DeepSeekVoice.AsrMaxDurationMs)
+            {
+                // 超限即移除并释放，防缓冲无界增长
+                _deepseekBuffers.Remove(callId);
+                buf.Pcm.Dispose();
                 throw new EngineException("E_ASR_SERVER", "DeepSeek ASR 音频超过 120s 限额");
+            }
+            buf.Pcm.Write(dsPcm);
             return;
         }
         if (!_sockets.TryGetValue(callId, out var ws) || ws.State != WebSocketState.Open) return;
@@ -189,5 +208,10 @@ internal sealed class AsrDispatcher : IDisposable
             try { ws.Dispose(); } catch { /* ignore */ }
         }
         _sockets.Clear();
+        foreach (var ds in _deepseekBuffers.Values)
+        {
+            try { ds.Pcm.Dispose(); } catch { /* ignore */ }
+        }
+        _deepseekBuffers.Clear();
     }
 }

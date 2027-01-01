@@ -334,7 +334,7 @@ export function normalizeGeneralSettings(
     mobileMessageSegmentation: normalizeMobileMessageSegmentationMode(input?.mobileMessageSegmentation),
     proactiveChatMode: normalizeProactiveChatMode(input?.proactiveChatMode),
     proactiveDeliveryTarget: normalizeProactiveDeliveryTarget(input?.proactiveDeliveryTarget),
-    ttsEngine: (["off", "minimax", "gptsovits", "custom-cloud", "mimo", "mossland"].includes(input?.ttsEngine as string)
+    ttsEngine: (["off", "minimax", "gptsovits", "custom-cloud", "mimo", "mossland", "deepseek"].includes(input?.ttsEngine as string)
       ? input?.ttsEngine
       : "off") as GeneralSettings["ttsEngine"],
     ttsAutoRead: input?.ttsAutoRead === undefined
@@ -393,8 +393,8 @@ export function normalizeGeneralSettings(
     emailImapSecure: input?.emailImapSecure === undefined
       ? (clampPort(input?.emailImapPort, DEFAULT_GENERAL_SETTINGS.emailImapPort) === 993)
       : Boolean(input.emailImapSecure),
-    asrEngine: ["off", "aliyun", "mossland", "minimax", "local"].includes(String(input?.asrEngine))
-      ? (input!.asrEngine as "off" | "aliyun" | "mossland" | "minimax" | "local")
+    asrEngine: ["off", "aliyun", "mossland", "minimax", "local", "deepseek"].includes(String(input?.asrEngine))
+      ? (input!.asrEngine as "off" | "aliyun" | "mossland" | "minimax" | "local" | "deepseek")
       : "off",
     asrAliyunAppKey: typeof input?.asrAliyunAppKey === "string" ? input.asrAliyunAppKey : "",
     asrAliyunAccessKeyId: typeof input?.asrAliyunAccessKeyId === "string" ? input.asrAliyunAccessKeyId : "",

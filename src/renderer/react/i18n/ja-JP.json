@@ -749,7 +749,7 @@
     "labelPause": "読み上げを一時停止",
     "labelResume": "読み上げを再開",
     "labelReplay": "もう一度読み上げ"
-  },
+    },
   "taskPlan": {
     "panelAria": "タスク計画",
     "title": "タスク計画",
@@ -2010,10 +2010,6 @@
       "engineOff": "オフ",
       "engineAliyun": "Alibaba Cloud（リアルタイム認識）",
       "engineMossland": "Mossland（発話終了後に文字起こし）",
-      "engineDeepseek": "DeepSeek",
-      "deepseekConfig": "DeepSeek 音声合成",
-      "deepseekHint": "DeepSeek 公式 TTS（Stella / Tide の 2 音色、24kHz PCM ストリーム、コードブロック等はサーバー側で自動除去）",
-      "missingDeepseek": "先に DeepSeek API キーを入力してください",
       "engineLocal": "ローカル（近日対応）",
       "aliyunTitle": "Alibaba Cloud 設定",
       "aliyunHint": "Alibaba Cloud の Intelligent Speech Interaction コンソールでプロジェクトを作成して AppKey を取得し、RAM アクセス管理コンソールで AccessKey を取得してください。Token は自動取得されます。",
@@ -2158,7 +2154,11 @@
       "myVoices": "マイボイス",
       "myVoicesHint": "Mossland アカウントで利用可能なボイスを読み込み、現在のボイスとして設定できます。",
       "loadVoices": "ボイスを読み込む",
-      "useVoice": "このボイスを使用"
+      "useVoice": "このボイスを使用",
+      "engineDeepseek": "DeepSeek",
+      "deepseekConfig": "DeepSeek 音声合成",
+      "deepseekHint": "DeepSeek 公式 TTS（Stella / Tide の 2 音色、24kHz PCM ストリーム、コードブロック等はサーバー側で自動除去）",
+      "missingDeepseek": "先に DeepSeek API キーを入力してください"
     },
     "preferences": {
       "title": "環境設定",

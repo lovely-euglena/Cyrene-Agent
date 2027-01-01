@@ -24,7 +24,10 @@ export interface DeepSeekTtsOptions {
   /** 缺省 true：服务端过滤代码块/表格/引用标记/长公式。 */
   filterMarkdown?: boolean;
   baseUrl?: string;
+  /** 缺省 20s（与 VoiceHostClient 20s 对齐）；0 = 不限时。 */
   timeoutMs?: number;
+  /** 外部取消（如会话停止）；与内部超时 timer 并联。 */
+  signal?: AbortSignal;
 }
 
 export interface DeepSeekTtsResult {
@@ -49,7 +52,13 @@ async function readErrorBody(res: Response): Promise<string> {
 export async function synthesizeDeepSeekTts(options: DeepSeekTtsOptions): Promise<DeepSeekTtsResult> {
   const base = options.baseUrl?.replace(/\/$/, "") ?? DEFAULT_TOOLS_BASE_URL;
   const controller = new AbortController();
-  const timer = options.timeoutMs ? setTimeout(() => controller.abort(), options.timeoutMs) : null;
+  const timeoutMs = options.timeoutMs ?? 20_000;
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  // 外部 signal 并联（调用方取消时同步中断）
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
   try {
     const res = await fetch(`${base}/tts`, {
       method: "POST",
@@ -77,10 +86,16 @@ export async function synthesizeDeepSeekTts(options: DeepSeekTtsOptions): Promis
 }
 
 /** ASR 识别整段 WAV；官方为一次性接口（≤120s/≤8MiB），失败原样抛 HTTP 错误。 */
-export async function transcribeWav(options: { apiKey: string; baseUrl?: string; timeoutMs?: number }, wav: Buffer): Promise<string> {
+export async function transcribeWav(options: { apiKey: string; baseUrl?: string; timeoutMs?: number; signal?: AbortSignal }, wav: Buffer): Promise<string> {
   const base = options.baseUrl?.replace(/\/$/, "") ?? DEFAULT_TOOLS_BASE_URL;
   const controller = new AbortController();
-  const timer = options.timeoutMs ? setTimeout(() => controller.abort(), options.timeoutMs) : null;
+  const timeoutMs = options.timeoutMs ?? 20_000;
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  // 外部 signal 并联（调用方取消时同步中断）
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
   try {
     const form = new FormData();
     form.append("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "recording.wav");

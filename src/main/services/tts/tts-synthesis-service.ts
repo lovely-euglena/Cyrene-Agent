@@ -16,6 +16,7 @@ import { synthesize as customCloudSynthesize } from "../../tts/custom-cloud-engi
 import { synthesize as mimoSynthesize } from "../../tts/mimo-engine";
 import { synthesize as mosslandSynthesize } from "../../tts/mossland-engine";
 import { synthesizeByEngine } from "../../tts/tts-dispatcher";
+import { synthesizeDeepSeekTts } from "../../asr/deepseek-voice-engine";
 import { runTtsStreamingWithFallback } from "../../tts/tts-streaming-fallback";
 import { versionTtsCacheKey } from "../../tts/tts-cache-key";
 import {
@@ -239,6 +240,22 @@ export function createTtsSynthesisService(
       };
       cacheKey = buildMimoCacheKey(payload);
       audio = (await mimoSynthesize({ ...payload, debugLog: appendMimoTtsLog })).audio;
+    } else if (settings.ttsEngine === "deepseek") {
+      // DeepSeek 官方 TTS（#253）：返回 24kHz 裸 PCM——后续 mpv 转码链按 pcm 格式处理
+      if (!settings.ttsDeepseekKey) {
+        throw new Error("DeepSeek TTS 配置不完整");
+      }
+      format = "wav";
+      const r = await synthesizeDeepSeekTts({
+        apiKey: settings.ttsDeepseekKey,
+        text: request.speechText,
+        voice: (settings.ttsDeepseekVoiceId as "stella" | "tide") || "stella",
+        filterMarkdown: true,
+      });
+      cacheKey = `deepseek-${request.speechText.length}-${Math.abs(
+        request.speechText.split("").reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7),
+      ).toString(36)}`;
+      audio = r.audio;
     } else {
       if (!settings.ttsMosslandKey || !settings.ttsMosslandVoiceId) {
         throw new Error("Mossland TTS 配置不完整");

@@ -294,7 +294,8 @@ async function processFinalTranscript(text: string, generation: number): Promise
 
     // 引擎配置完整性检查
     if (tts.ttsEngine === "deepseek" && !tts.ttsDeepseekKey) {
-      // deepseek 缺 key 时跳过该引擎语音（与 minimax 校验同款早退语义）
+      sendError("TTS 未配置：请在设置中配置 DeepSeek API Key");
+      recoverToListening(generation);
       return;
     }
     if (tts.ttsEngine === "minimax" && (!tts.ttsMinimaxKey || !tts.ttsMinimaxVoiceId)) {
@@ -326,16 +327,20 @@ async function processFinalTranscript(text: string, generation: number): Promise
         speed: tts.ttsSpeed,
         volume: tts.ttsVolume,
         // minimax
-        apiKey: tts.ttsEngine === "mimo"
-          ? tts.ttsMimoKey
-          : tts.ttsEngine === "custom-cloud"
-            ? tts.ttsCustomCloudApiKey
-            : tts.ttsMinimaxKey,
-        voiceId: tts.ttsEngine === "mimo"
-          ? ""
-          : tts.ttsEngine === "custom-cloud"
-            ? tts.ttsCustomCloudVoiceId
-            : tts.ttsMinimaxVoiceId,
+        apiKey: tts.ttsEngine === "deepseek"
+          ? tts.ttsDeepseekKey
+          : tts.ttsEngine === "mimo"
+            ? tts.ttsMimoKey
+            : tts.ttsEngine === "custom-cloud"
+              ? tts.ttsCustomCloudApiKey
+              : tts.ttsMinimaxKey,
+        voiceId: tts.ttsEngine === "deepseek"
+          ? tts.ttsDeepseekVoiceId
+          : tts.ttsEngine === "mimo"
+            ? ""
+            : tts.ttsEngine === "custom-cloud"
+              ? tts.ttsCustomCloudVoiceId
+              : tts.ttsMinimaxVoiceId,
         model: tts.ttsMinimaxModel,
         // gptsovits
         baseUrl: tts.ttsGptsovitsBaseUrl,

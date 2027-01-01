@@ -55,11 +55,12 @@ internal static class DeepSeekVoice
         var url = $"{NormalizeBase(baseUrl)}/asr";
         using var req = new HttpRequestMessage(HttpMethod.Post, url);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        var fileContent = new ByteArrayContent(wav);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
         var form = new MultipartFormDataContent
         {
-            { new ByteArrayContent(wav), "file", "recording.wav" },
+            { fileContent, "file", "recording.wav" },
         };
-        form[0].Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
         req.Content = form;
         using var resp = await Http.SendAsync(req);
         if (!resp.IsSuccessStatusCode)

@@ -21,6 +21,8 @@ export interface SynthesizeByEnginePayload {
   vocalEnhance?: MiniMaxVocalEnhanceOptions;
   // gptsovits 专用
   baseUrl?: string;
+  /** 外部取消信号（deepseek 等 HTTP 引擎透传） */
+  signal?: AbortSignal;
   refAudioPath?: string;
   promptText?: string;
   format?: "wav" | "mp3";
@@ -64,13 +66,31 @@ export async function synthesizeByEngine(
   }
   if (engine === "deepseek") {
     if (!payload.apiKey) throw new Error("DeepSeek TTS 未配置 apiKey");
+    // 不透传 payload.baseUrl：那是 GPT-SoVITS 端点，透传会把 Bearer DeepSeek key 发到用户自建服务（审查 P1-5）
     const r = await synthesizeDeepSeekTts({
       apiKey: payload.apiKey,
       text: payload.text,
       voice: (payload.voiceId as "stella" | "tide") || "stella",
       filterMarkdown: true,
+      signal: payload.signal,
     });
-    return { audio: r.audio, format: "pcm" };
+    // 24kHz 16bit mono 裸 PCM 封 WAV 头——渠道转码链（mpv）不识别裸 PCM 流（审查 P1-3）
+    const wav = Buffer.alloc(44 + r.audio.length);
+    wav.write("RIFF", 0);
+    wav.writeUInt32LE(36 + r.audio.length, 4);
+    wav.write("WAVE", 8);
+    wav.write("fmt ", 12);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); // PCM
+    wav.writeUInt16LE(1, 22); // mono
+    wav.writeUInt32LE(r.sampleRate, 24);
+    wav.writeUInt32LE(r.sampleRate * 2, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(r.audio.length, 40);
+    r.audio.copy(wav, 44);
+    return { audio: wav, format: "wav" };
   }
   if (engine === "minimax") {
     if (!payload.apiKey || !payload.voiceId) {
