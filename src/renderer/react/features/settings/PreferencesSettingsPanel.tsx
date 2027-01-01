@@ -515,6 +515,125 @@ export function PreferencesSettingsPanel() {
             </Card>
           </section>
 
+          <section className="cy-settings-section">
+            <div className="cy-settings-section__heading"><h2>{t("settingsPage.preferences.screenshot")}</h2><p>{t("settingsPage.preferences.screenshotDescription")}</p></div>
+            <Card>
+              <div className="cy-settings-row">
+                <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.screenshotBackend")}</strong><span>{t("settingsPage.preferences.screenshotBackendDescription")}</span></div>
+                <SettingsSegmented value={values.screenshotBackend} options={[{ label: t("settingsPage.preferences.screenshotBuiltin"), value: "builtin" }, { label: "Snipaste", value: "snipaste" }]} onChange={(value) => update("screenshotBackend", value as "builtin" | "snipaste")} />
+              </div>
+              {values.screenshotBackend === "snipaste" && (
+                <div className="cy-settings-row">
+                  <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.snipastePath")}</strong><span>{t("settingsPage.preferences.snipastePathDescription")}</span></div>
+                  <div className="cy-settings-row__control">
+                    <SettingsInput value={values.snipastePath} placeholder="C:\\Program Files\\Snipaste\\Snipaste.exe" aria-label={t("settingsPage.preferences.snipastePath")} onChange={(event) => update("snipastePath", event.target.value)} />
+                  </div>
+                </div>
+              )}
+            </Card>
+          </section>
+
+          <section className="cy-settings-section">
+            <div className="cy-settings-section__heading"><h2><FileText size={18} />{t("settingsPage.preferences.documents")}</h2><p>{t("settingsPage.preferences.documentsDescription")}</p></div>
+            <Card>
+              <div className="cy-settings-row">
+                <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.pandocPath")}</strong><span>{t("settingsPage.preferences.pandocPathDescription")}</span></div>
+                <div className="cy-settings-row__control">
+                  <SettingsInput value={values.pandocPath} placeholder="C:\\Program Files\\Pandoc\\pandoc.exe" aria-label={t("settingsPage.preferences.pandocPath")} onChange={(event) => update("pandocPath", event.target.value)} />
+                </div>
+              </div>
+              <div className="cy-settings-row">
+                <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.pandocStatus")}</strong><span>{pandocStatus || t("settingsPage.preferences.pandocNotDetected")}</span></div>
+                <div className="cy-settings-row__control cy-settings-button-group">
+                  <Button loading={pandocDetecting} icon={<RefreshCw size={15} />} onClick={() => void runPandocDetect(values.pandocPath)}>{t("settingsPage.preferences.pandocDetect")}</Button>
+                </div>
+              </div>
+            </Card>
+          </section>
+
+          <section className="cy-settings-section">
+            <div className="cy-settings-section__heading"><h2><Music size={18} />{t("settingsPage.preferences.music")}</h2><p>{t("settingsPage.preferences.musicDescription")}</p></div>
+            <Card>
+              <div className="cy-settings-row">
+                <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.musicAgentAccess")}</strong><span>{t("settingsPage.preferences.musicAgentAccessDescription")}</span></div>
+                <SettingsSegmented
+                  value={values.musicAgentAccess}
+                  options={[
+                    { label: t("settingsPage.preferences.musicAccessOff"), value: "off" },
+                    { label: t("settingsPage.preferences.musicAccessRead"), value: "read" },
+                    { label: t("settingsPage.preferences.musicAccessControl"), value: "control" },
+                    { label: t("settingsPage.preferences.musicAccessManage"), value: "manage" },
+                  ]}
+                  onChange={(value) => update("musicAgentAccess", value as PreferencesValues["musicAgentAccess"])}
+                />
+              </div>
+              <div className="cy-settings-row">
+                <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.musicOpenWindow")}</strong><span>{t("settingsPage.preferences.musicOpenWindowDescription")}</span></div>
+                <div className="cy-settings-row__control cy-settings-button-group">
+                  <Button onClick={() => void openMusicWindow()}>{t("settingsPage.preferences.musicOpenWindow")}</Button>
+                </div>
+              </div>
+            </Card>
+          </section>
+
+          <section className="cy-settings-section">
+            <div className="cy-settings-section__heading"><h2><Hash size={18} />{t("settingsPage.preferences.tokenStats")}</h2><p>{t("settingsPage.preferences.tokenStatsDescription")}</p></div>
+            <Card>
+              <div className="cy-settings-row">
+                <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.tokenStatsEnabled")}</strong><span>{t("settingsPage.preferences.tokenStatsEnabledDescription")}</span></div>
+                <SettingsSwitch checked={values.tokenStatsEnabled} ariaLabel={t("settingsPage.preferences.tokenStatsEnabled")} onChange={(checked) => update("tokenStatsEnabled", checked)} />
+              </div>
+              <div className="cy-settings-row">
+                <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.tokenStatsSource")}</strong><span>{t("settingsPage.preferences.tokenStatsSourceDescription")}</span></div>
+                <SettingsSegmented
+                  value={values.tokenStatsSource}
+                  options={[
+                    { label: "ModelScope", value: "modelscope" },
+                    { label: "HF Mirror", value: "hf-mirror" },
+                    { label: "HuggingFace", value: "huggingface" },
+                  ]}
+                  onChange={(value) => update("tokenStatsSource", value as PreferencesValues["tokenStatsSource"])}
+                />
+              </div>
+            </Card>
+          </section>
+
+          <section className="cy-settings-section">
+            <div className="cy-settings-section__heading"><h2><Terminal size={18} />{t("settingsPage.preferences.wsl")}</h2><p>{t("settingsPage.preferences.wslDescription")}</p></div>
+            <Card>
+              <div className="cy-settings-row">
+                <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.wslEnabled")}</strong><span>{t("settingsPage.preferences.wslEnabledDescription")}</span></div>
+                <SettingsSwitch checked={values.wslEnabled} ariaLabel={t("settingsPage.preferences.wslEnabled")} onChange={(checked) => update("wslEnabled", checked)} />
+              </div>
+              {values.wslEnabled && (
+                <div className="cy-settings-row">
+                  <div className="cy-settings-row__copy"><strong>{t("settingsPage.preferences.wslDistro")}</strong><span>{wslStatus}</span></div>
+                  <div className="cy-settings-row__control cy-settings-button-group">
+                    <SettingsSelect
+                      value={values.wslDistro || WSL_DEFAULT_DISTRO}
+                      options={wslOptions}
+                      onChange={(value) => update("wslDistro", value === WSL_DEFAULT_DISTRO ? "" : value)}
+                      ariaLabel={t("settingsPage.preferences.wslDistro")}
+                      disabled={wslDistros.length === 0}
+                    />
+                    <Button loading={wslDetecting} icon={<RefreshCw size={15} />} onClick={() => void runWslDetect()}>{t("settingsPage.preferences.wslDetect")}</Button>
+                  </div>
+                </div>
+              )}
+              {values.wslEnabled && (
+                <div className="cy-settings-row">
+                  <div className="cy-settings-row__copy">
+                    <strong>{t("settingsPage.preferences.wslRestart")}</strong>
+                    <span>{wslRestartStatus || t("settingsPage.preferences.wslRestartDescription")}</span>
+                  </div>
+                  <div className="cy-settings-row__control cy-settings-button-group">
+                    <Button loading={wslRestarting} icon={<RefreshCw size={15} />} onClick={() => void runWslRestart()}>{t("settingsPage.preferences.wslRestart")}</Button>
+                  </div>
+                </div>
+              )}
+            </Card>
+          </section>
+
           <div className="cy-settings-preferences-actions">
             <div className="cy-settings-status" role="status" aria-live="polite">{status || t("settingsPage.preferences.unsaved")}</div>
             <Button type="primary" loading={saving} onClick={() => void savePreferences()}>{t("settingsPage.preferences.save")}</Button>

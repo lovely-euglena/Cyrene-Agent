@@ -210,9 +210,10 @@ export function GeneralSettingsPanel() {
         <section className="cy-settings-section">
           <div className="cy-settings-section__heading"><h2 data-settings-search-id="settingsPage.general.windows"><Settings2 size={18} />{t("settingsPage.general.windows")}</h2><p>{t("settingsPage.general.windowsDescription")}</p></div>
           <Card>
-            <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong data-settings-search-id="settingsPage.general.rememberWindowState">{t("settingsPage.general.rememberWindowState")}</strong><span>{t("settingsPage.general.rememberWindowStateDescription")}</span></div><SettingsSwitch ariaLabel={t("settingsPage.general.rememberWindowState")} checked={values.rememberWindowState} onChange={(checked) => void saveImmediate("rememberWindowState", checked)} /></div>
+            <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong>{t("settingsPage.general.rememberWindowState")}</strong><span>{t("settingsPage.general.rememberWindowStateDescription")}</span></div><SettingsSwitch ariaLabel={t("settingsPage.general.rememberWindowState")} checked={values.rememberWindowState} onChange={(checked) => void saveImmediate("rememberWindowState", checked)} /></div>
             <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong>{t("settingsPage.general.sidebarVisible")}</strong><span>{t("settingsPage.general.sidebarVisibleDescription")}</span></div><SettingsSwitch ariaLabel={t("settingsPage.general.sidebarVisible")} checked={values.sidebarVisible} onChange={(checked) => void saveImmediate("sidebarVisible", checked)} /></div>
-            <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong>{t("settingsPage.general.tasksVisible")}</strong><span>{t("settingsPage.general.tasksVisibleDescription")}</span></div><SettingsSwitch ariaLabel={t("settingsPage.general.tasksVisible")} checked={values.tasksVisible} onChange={(checked) => void saveImmediate("tasksVisible", checked)} /></div>          </Card>
+            <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong>{t("settingsPage.general.tasksVisible")}</strong><span>{t("settingsPage.general.tasksVisibleDescription")}</span></div><SettingsSwitch ariaLabel={t("settingsPage.general.tasksVisible")} checked={values.tasksVisible} onChange={(checked) => void saveImmediate("tasksVisible", checked)} /></div>
+          </Card>
         </section>
 
         <section className="cy-settings-section">
@@ -226,6 +227,55 @@ export function GeneralSettingsPanel() {
         </section>
 
         <DataStorageSettings />
+
+        <section className="cy-settings-section">
+          <div className="cy-settings-section__heading"><h2><Eraser size={18} />{t("settingsPage.general.chatHistory")}</h2><p>{t("settingsPage.general.chatHistoryDescription")}</p></div>
+          <Card>
+            <div className="cy-settings-row">
+              <div className="cy-settings-row__copy"><strong>{t("settingsPage.general.clearChatHistory")}</strong><span>{t("settingsPage.general.clearChatHistoryDescription")}</span></div>
+              <div className="cy-settings-row__control">
+                <Button loading={clearingChat} onClick={() => void clearChatHistory()}>{t("settingsPage.general.clearChatHistoryButton")}</Button>
+              </div>
+            </div>
+          </Card>
+        </section>
+
+        <section className="cy-settings-section">
+          <div className="cy-settings-section__heading"><h2><GitBranch size={18} />{t("settingsPage.general.gitIdentity")}</h2><p>{t("settingsPage.general.gitIdentityDescription")}</p></div>
+          <Card>
+            <div className="cy-settings-row">
+              <div className="cy-settings-row__copy"><strong>{t("settingsPage.general.gitAuthorName")}</strong><span>{t("settingsPage.general.gitAuthorNameDescription")}</span></div>
+              <div className="cy-settings-row__control">
+                <SettingsInput
+                  value={values.gitCommitAuthorName}
+                  placeholder="Cyrene"
+                  aria-label={t("settingsPage.general.gitAuthorName")}
+                  onChange={(event) => { setValues((current) => ({ ...current, gitCommitAuthorName: event.target.value })); setStatus(t("settingsPage.preferences.unsaved")); }}
+                />
+              </div>
+            </div>
+            <div className="cy-settings-row">
+              <div className="cy-settings-row__copy"><strong>{t("settingsPage.general.gitAuthorEmail")}</strong><span>{t("settingsPage.general.gitAuthorEmailDescription")}</span></div>
+              <div className="cy-settings-row__control">
+                <SettingsInput
+                  value={values.gitCommitAuthorEmail}
+                  aria-label={t("settingsPage.general.gitAuthorEmail")}
+                  onChange={(event) => { setValues((current) => ({ ...current, gitCommitAuthorEmail: event.target.value })); setStatus(t("settingsPage.preferences.unsaved")); }}
+                />
+              </div>
+            </div>
+            <div className="cy-settings-row">
+              <div className="cy-settings-row__copy"><strong>{t("settingsPage.general.gitUseDedicatedConfig")}</strong><span>{t("settingsPage.general.gitUseDedicatedConfigDescription")}</span></div>
+              <SettingsSwitch ariaLabel={t("settingsPage.general.gitUseDedicatedConfig")} checked={values.gitUseDedicatedConfig} onChange={(checked) => void saveImmediate("gitUseDedicatedConfig", checked)} />
+            </div>
+            <div className="cy-settings-row">
+              <div className="cy-settings-row__copy"><strong>{t("settingsPage.general.gitCopyGlobalConfig")}</strong><span>{t("settingsPage.general.gitCopyGlobalConfigDescription")}</span></div>
+              <div className="cy-settings-row__control">
+                <Button loading={copyingGitConfig} onClick={() => void copyGlobalGitConfig()}>{t("settingsPage.general.gitCopyGlobalConfigButton")}</Button>
+              </div>
+            </div>
+          </Card>
+        </section>
 
         <section className="cy-settings-section">
           <div className="cy-settings-section__heading"><h2><Eraser size={18} />{t("settingsPage.general.chatHistory")}</h2><p>{t("settingsPage.general.chatHistoryDescription")}</p></div>

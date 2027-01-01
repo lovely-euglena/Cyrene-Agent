@@ -399,6 +399,18 @@ export function AppearanceSettingsPage({ section, onSelectSection, onBackToWorks
                   </div>
                   <div className="cy-settings-row">
                     <div className="cy-settings-row__copy">
+                      <strong>{t("settingsPage.uiFont")}</strong>
+                      <span>{uiFont.kind === "custom" ? uiFont.displayName : t("settingsPage.defaultFont")}</span>
+                    </div>
+                    <div className="cy-settings-row__control cy-settings-button-group">
+                      <Button onClick={() => void importUiFontFile()}>{t("settingsPage.uiFontImportButton")}</Button>
+                      {uiFont.kind === "custom" && (
+                        <Button onClick={() => void resetUiFontFile()}>{t("settingsPage.uiFontResetButton")}</Button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="cy-settings-row">
+                    <div className="cy-settings-row__copy">
                       <strong data-settings-search-id="settingsPage.uiFont">{t("settingsPage.uiFont")}</strong>
                       <span>{uiFont.kind === "custom" ? uiFont.displayName : t("settingsPage.defaultFont")}</span>
                     </div>
