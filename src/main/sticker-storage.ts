@@ -48,8 +48,15 @@ function saveUserStickerManifest(stickers: Record<string, UserStickerMeta>): voi
   // v1.3.5 吸收（ddacb1af，#294）：原子写——写入失败时保留原清单，
   // 避免删除/新增一项时把其余表情包记录破坏掉。
   const tempPath = `${filePath}.${randomUUID()}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), { encoding: "utf8", flag: "wx" });
-  fs.renameSync(tempPath, filePath);
+  try {
+    fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), { encoding: "utf8", flag: "wx", mode: 0o600 });
+    fs.renameSync(tempPath, filePath);
+  } catch (err) {
+    // 失败路径清理（上游 ddacb1af 有此 catch，移植遗漏——审查 P1）：
+    // Windows 目标被占用/杀软扫描时 .tmp 会遗留
+    try { fs.rmSync(tempPath, { force: true }); } catch { /* ignore */ }
+    throw err;
+  }
 }
 
 // ── 增删查 ──

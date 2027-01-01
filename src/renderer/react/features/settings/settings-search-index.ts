@@ -37,6 +37,14 @@ const sections: {
     ],
   },
   {
+    section: "cloud", category: "basic",
+    titleKey: "settingsPage.cloud.title",
+    source: "src/renderer/react/features/settings/CloudSyncSettingsPanel.tsx",
+    items: [
+      "settingsPage.cloud.title",
+    ],
+  },
+  {
     section: "appearance", category: "basic",
     titleKey: "settingsPage.appearance",
     source: "src/renderer/react/features/settings/AppearanceSettingsPage.tsx",

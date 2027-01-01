@@ -45,7 +45,7 @@ describe("启动时为 Node 请求配置代理", () => {
     const resolveProxy = vi.fn(async () => "PROXY 10.0.0.1:8080");
     const setGlobalProxyFromEnv = vi.fn();
     const result = await applyNodeRequestProxy({ env, resolveProxy, setGlobalProxyFromEnv });
-    expect(result).toMatchObject({ source: "env", proxy: "http://127.0.0.1:7890/" });
+    expect(result).toMatchObject({ source: "env", proxy: "http://127.0.0.1:7890" });
     expect(setGlobalProxyFromEnv).toHaveBeenCalledWith({ ...env, NO_PROXY: "localhost,127.0.0.1,[::1],::1", no_proxy: "localhost,127.0.0.1,[::1],::1" });
     expect(resolveProxy).not.toHaveBeenCalled();
   });

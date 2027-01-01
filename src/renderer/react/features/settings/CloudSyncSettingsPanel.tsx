@@ -179,7 +179,7 @@ export function CloudSyncSettingsPanel() {
 
   return <>
     <h1>{t("settingsPage.cloud.title")}</h1>
-    <p className="cy-settings-intro">{t("settingsPage.cloud.description")}</p>
+    <p className="cy-settings-intro" data-settings-search-id="settingsPage.cloud.title">{t("settingsPage.cloud.description")}</p>
     {feedback && <Alert className="cy-settings-alert" type={feedback.type} showIcon message={feedback.text} />}
     {loading ? <div className="cy-settings-loading"><Spin /></div> : <>
       <section className="cy-settings-section">

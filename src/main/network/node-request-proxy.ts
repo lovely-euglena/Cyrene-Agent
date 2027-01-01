@@ -48,6 +48,9 @@ export function noProxyWithLocal(env: ProxyEnv): string {
     .flatMap((value) => (value ?? "").split(","))
     .map((entry) => entry.trim())
     .filter(Boolean);
+  // NO_PROXY=* 全直连语义：undici EnvHttpProxyAgent 仅在整个值恰为 "*" 时通配——
+  // 列表内的 "*" 只是普通 hostname 永不命中（上游 7901d822，审查 P0-1）
+  if (entries.includes("*")) return "*";
   return [...new Set(entries)].join(",");
 }
 
@@ -88,7 +91,7 @@ export async function applyNodeRequestProxy(deps: {
   if (parsed === "unsupported") return { source: "unsupported", rules };
   if (!parsed) return { source: "none", rules };
   deps.setGlobalProxyFromEnv(parsed.env);
-  return { source: "system", proxy: parsed.proxy, rules };
+  return { source: "system", proxy: redact(parsed.proxy), rules };
 }
 
 /** 日志里不输出代理凭据。 */
@@ -98,8 +101,9 @@ function redact(proxy: string): string {
     if (url.username || url.password) {
       url.username = "***";
       url.password = "";
+      return url.toString();
     }
-    return url.toString();
+    return proxy; // 无凭据时原样返回（URL.toString 会加尾斜杠，改变字面值）
   } catch {
     return "(invalid)";
   }

@@ -367,7 +367,10 @@ async function configureNodeRequestProxy(): Promise<void> {
       console.warn(`[Network] system proxy not applied to Node requests (only HTTP/HTTPS supported): ${result.rules}`);
     }
   } catch (error) {
-    console.warn("[Network] failed to configure proxy:", error instanceof Error ? error.message : String(error));
+    // 失败只记 errorCode，不输出 error.message——ERR_PROXY_INVALID_CONFIG 的消息是完整原始
+    // 代理 URL（含用户名/密码），落盘即凭据泄露（上游 7901d822，审查 P0-2）
+    const code = (error as { code?: string })?.code ?? "UNKNOWN";
+    console.warn("[Network] failed to configure proxy:", code);
   }
 }
 
@@ -1683,12 +1686,12 @@ createTray: (input) => {
         process.exitCode = 1;
       }
     },
-    startCore: (shell) => {
+    startCore: async (shell) => {
       // v1.3.5 吸收（a733af89+7901d822+18201552，#270）：Node fetch（undici）
       // 默认不读系统/环境代理，境外模型接口会连不上——启动时按
       // env → Chromium 系统代理顺序配置，本机地址始终直连。
       // 失败只记日志，不阻断启动。
-      configureNodeRequestProxy();
+      await configureNodeRequestProxy();
       // 插件管理壳/运行时与核心 IPC 共用应用级 scope：运行期动态启用时
       // removeHandler / 二次 handle 才能命中同一注册表（否则 plugins:list
       // 回退残留，PluginManager.start() 注册正式实现时抛 second handler）。

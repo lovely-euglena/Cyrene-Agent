@@ -321,6 +321,11 @@ export function AppearanceSettingsPage({ section, onSelectSection, onBackToWorks
     <div className="cy-page cy-settings-page">
       <header className="cy-page-windows cy-settings-titlebar">
         <button className="cy-settings-search-trigger" type="button" onClick={() => setSearchOpen(true)}><Search size={15} />{t("settingsSearch.title")}</button>
+        {searchNotice && (
+          <span className="cy-settings-search-notice" role="status">
+            {t("settingsSearch.unavailable")}
+          </span>
+        )}
         <WindowControls
           onMinimize={() => window.chat?.minimize()}
           onMaximize={() => window.chat?.toggleMaximize()}
