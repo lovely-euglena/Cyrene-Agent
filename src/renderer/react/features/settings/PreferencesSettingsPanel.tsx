@@ -18,6 +18,7 @@ import {
   type RepetitionLevel,
 } from "../../../../shared/style-sampling";
 import { isProactiveDeliveryTargetSelectable } from "../../../../shared/proactive-delivery";
+import type { WslVersionKind } from "../../../../shared/wsl-types";
 import { useTranslation } from "../../i18n";
 import { SettingsInput, SettingsSegmented, SettingsSelect, SettingsSlider, SettingsSwitch } from "../../components/ui/SettingsControls";
 import { Card } from "../../components/ui/Card";
@@ -141,7 +142,8 @@ export function PreferencesSettingsPanel() {
   const [pandocStatus, setPandocStatus] = useState("");
   const [wslExecutable, setWslExecutable] = useState<string | null>(null);
   const [wslDistros, setWslDistros] = useState<string[]>([]);
-  const [wslVersion, setWslVersion] = useState<"store" | "inbox-legacy" | "unknown">("unknown");
+  const [wslVersion, setWslVersion] = useState<WslVersionKind>("unknown");
+  const [wsl1Only, setWsl1Only] = useState(false);
   const [wslDetecting, setWslDetecting] = useState(false);
   const [wslRestarting, setWslRestarting] = useState(false);
   const [wslRestartStatus, setWslRestartStatus] = useState("");
@@ -193,18 +195,21 @@ export function PreferencesSettingsPanel() {
     }
   }
 
-  async function runWslDetect() {
+  async function runWslDetect(force = false) {
     const api = window.settings;
     if (!api?.detectWsl) return;
     setWslDetecting(true);
     try {
-      const result = await api.detectWsl();
+      const result = await api.detectWsl(force);
       setWslExecutable(result.executable ?? null);
       setWslDistros(Array.isArray(result.distros) ? result.distros : []);
       setWslVersion(result.version ?? "unknown");
+      setWsl1Only(result.wsl1Only === true);
     } catch {
       setWslExecutable(null);
       setWslDistros([]);
+      setWslVersion("unknown");
+      setWsl1Only(false);
     } finally {
       setWslDetecting(false);
     }
@@ -218,7 +223,7 @@ export function PreferencesSettingsPanel() {
     try {
       const result = await api.restartWsl();
       setWslRestartStatus(result.ok ? t("settingsPage.preferences.wslRestartDone") : `${t("settingsPage.preferences.wslRestartFailed")}${result.error ? `：${result.error}` : ""}`);
-      if (result.ok) await runWslDetect();
+      if (result.ok) await runWslDetect(true);
     } catch {
       setWslRestartStatus(t("settingsPage.preferences.wslRestartFailed"));
     } finally {
@@ -331,16 +336,19 @@ export function PreferencesSettingsPanel() {
     { label: t("settingsPage.preferences.wslUseDefault"), value: WSL_DEFAULT_DISTRO },
     ...wslDistros.map((distro) => ({ label: distro, value: distro })),
   ];
-  // IKKNG7：四档状态文案——未检测（含安装指引）/ 无发行版（含安装指引）/ 版本过低（升级
-  // 指引）/ 正常。版本过低档依据 `wsl --version` 退出码判定（旧内置版不认识该参数）。
-  const wslUnavailable = wslExecutable === null || wslDistros.length === 0 || wslVersion === "inbox-legacy";
+  // IKKNG7：状态文案分档——未检测（安装指引）/ 无发行版（安装指引）/ 版本过低（升级
+  // 指引）/ 仅 WSL1（升级 WSL2 指引）/ 正常。版本过低/仅 WSL1 只提示升级，不禁用发行版
+  // 选择（旧内置版与 WSL1 发行版仍支持 `wsl -d <distro>`，禁用会回退既有能力）。
+  const wslUnavailable = wslExecutable === null || wslDistros.length === 0;
   const wslStatus = wslExecutable === null
     ? t("settingsPage.preferences.wslNotDetected")
     : wslDistros.length === 0
       ? t("settingsPage.preferences.wslNoDistro")
       : wslVersion === "inbox-legacy"
         ? t("settingsPage.preferences.wslOutdated")
-        : t("settingsPage.preferences.wslDistroDescription");
+        : wsl1Only
+          ? t("settingsPage.preferences.wsl1Only")
+          : t("settingsPage.preferences.wslDistroDescription");
 
   return (
     <>
@@ -504,7 +512,7 @@ export function PreferencesSettingsPanel() {
                       ariaLabel={t("settingsPage.preferences.wslDistro")}
                       disabled={wslUnavailable}
                     />
-                    <Button loading={wslDetecting} icon={<RefreshCw size={15} />} onClick={() => void runWslDetect()}>{t("settingsPage.preferences.wslDetect")}</Button>
+                    <Button loading={wslDetecting} icon={<RefreshCw size={15} />} onClick={() => void runWslDetect(true)}>{t("settingsPage.preferences.wslDetect")}</Button>
                   </div>
                 </div>
               )}

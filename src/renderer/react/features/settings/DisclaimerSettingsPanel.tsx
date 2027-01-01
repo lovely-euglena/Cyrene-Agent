@@ -69,6 +69,17 @@ export function DisclaimerSettingsPanel() {
           <h2>{p("section2.title")}</h2>
           <p>{p("section2.p1")}</p>
           <p>{p("section2.p2")}</p>
+          <p><strong>{p("section2.forkLabel")}</strong>{p("section2.forkNote")}</p>
+          <ul>
+            <li>
+              <GithubIcon /> {p("section2.forkGithubLabel")}
+              <a href="https://github.com/lovely-euglena/Cyrene-Agent" target="_blank" rel="noopener noreferrer">{p("section2.forkGithubLink")}</a>
+            </li>
+            <li>
+              <LinkLineIcon /> {p("section2.forkGiteeLabel")}
+              <a href="https://gitee.com/ygwill/cyrene-agent" target="_blank" rel="noopener noreferrer">{p("section2.forkGiteeLink")}</a>
+            </li>
+          </ul>
         </Card>
 
         <Card as="article" className="cy-disclaimer-section">

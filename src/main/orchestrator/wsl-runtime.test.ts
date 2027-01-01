@@ -6,11 +6,15 @@ import os from "os";
 import path from "path";
 import {
   buildWslInvocation,
+  classifyVersionProbe,
   decodeWslText,
   discoverWsl,
+  listWslDistroVersions,
   listWslDistros,
   parseWslDistroList,
+  parseWslDistroVersions,
   posixSingleQuote,
+  probeWslVersionKind,
   resetWslDiscoveryCache,
   resolveWslExecutable,
   resolveWslExecutablePath,
@@ -43,6 +47,88 @@ describe("decodeWslText", () => {
 
   it("空缓冲返回空串", () => {
     expect(decodeWslText(Buffer.alloc(0))).toBe("");
+  });
+});
+
+describe("classifyVersionProbe", () => {
+  it("退出码 0 → store（无论是否有输出）", () => {
+    expect(classifyVersionProbe(0, "")).toBe("store");
+    expect(classifyVersionProbe(0, "WSL version: 2.2.4.0")).toBe("store");
+  });
+
+  it("非零 + 输出含 WSL 版本号 → store（某些构建非零退出但输出正常）", () => {
+    expect(classifyVersionProbe(1, "WSL 版本: 2.2.4.0\n内核版本: 5.15.146.1-2")).toBe("store");
+    expect(classifyVersionProbe(-1, "WSL version: 2.1.3")).toBe("store");
+  });
+
+  it("非零 + 旧内置版参数报错特征 → inbox-legacy", () => {
+    expect(classifyVersionProbe(1, "无效的命令行选项: --version")).toBe("inbox-legacy");
+    expect(classifyVersionProbe(1, "命令行参数无效")).toBe("inbox-legacy");
+    expect(classifyVersionProbe(1, "Invalid command line option: --version")).toBe("inbox-legacy");
+  });
+
+  it("非零 + 无版本号/旧版特征 → unknown（服务未启动/权限/损坏，不误报版本过低）", () => {
+    expect(classifyVersionProbe(1, "")).toBe("unknown");
+    expect(classifyVersionProbe(1, "无法启动 WSL 服务")).toBe("unknown");
+    expect(classifyVersionProbe(null, "")).toBe("unknown");
+  });
+});
+
+describe("probeWslVersionKind 进程级", () => {
+  it("退出码 0 → store", async () => {
+    await expect(
+      probeWslVersionKind(process.execPath, 5_000, ["-e", "process.exit(0)"]),
+    ).resolves.toBe("store");
+  });
+
+  it("非零退出但 UTF-16LE stdout 含版本号 → store", async () => {
+    const script = "process.stdout.write(Buffer.from('WSL 版本: 2.2.4.0\\n','utf16le')); process.exit(1)";
+    await expect(probeWslVersionKind(process.execPath, 5_000, ["-e", script])).resolves.toBe("store");
+  });
+
+  it("非零退出且 UTF-16LE stderr 报旧内置版参数错误 → inbox-legacy", async () => {
+    const script = "process.stderr.write(Buffer.from('无效的命令行选项: --version\\n','utf16le')); process.exit(1)";
+    await expect(probeWslVersionKind(process.execPath, 5_000, ["-e", script])).resolves.toBe("inbox-legacy");
+  });
+
+  it("非零退出且无版本/旧版特征 → unknown", async () => {
+    const script = "process.stdout.write('服务未启动'); process.exit(1)";
+    await expect(probeWslVersionKind(process.execPath, 5_000, ["-e", script])).resolves.toBe("unknown");
+  });
+
+  it("可执行文件不存在（spawn error）→ unknown", async () => {
+    const missing = path.join(os.tmpdir(), `no-such-wsl-${Date.now()}.exe`);
+    await expect(probeWslVersionKind(missing, 2_000)).resolves.toBe("unknown");
+  });
+
+  it("超时 → unknown", async () => {
+    const started = Date.now();
+    await expect(
+      probeWslVersionKind(process.execPath, 400, ["-e", "setTimeout(() => {}, 5000)"]),
+    ).resolves.toBe("unknown");
+    expect(Date.now() - started).toBeLessThan(4_000);
+  });
+});
+
+describe("parseWslDistroVersions / listWslDistroVersions", () => {
+  it("解析英文/中文表头与默认发行版星号", () => {
+    expect(parseWslDistroVersions("  NAME            STATE           VERSION\r\n* Ubuntu          Running         2\r\n  Debian          Stopped         1\r\n")).toEqual([2, 1]);
+    expect(parseWslDistroVersions("\uFEFF  名称    状态    版本\r\n* Ubuntu  正在运行  2\r\n")).toEqual([2]);
+    expect(parseWslDistroVersions("")).toEqual([]);
+    expect(parseWslDistroVersions("Invalid command line option")).toEqual([]);
+  });
+
+  it("解析子进程 UTF-16LE 输出", async () => {
+    const script = "process.stdout.write(Buffer.from('  NAME STATE VERSION\\n* Ubuntu Running 2\\n  Debian Stopped 1\\n','utf16le'))";
+    await expect(listWslDistroVersions(process.execPath, 5_000, ["-e", script])).resolves.toEqual([2, 1]);
+  });
+
+  it("可执行文件不存在 / 超时返回空数组", async () => {
+    const missing = path.join(os.tmpdir(), `no-such-wsl-ver-${Date.now()}.exe`);
+    await expect(listWslDistroVersions(missing, 2_000)).resolves.toEqual([]);
+    await expect(
+      listWslDistroVersions(process.execPath, 400, ["-e", "setTimeout(() => {}, 5000)"]),
+    ).resolves.toEqual([]);
   });
 });
 
@@ -183,7 +269,7 @@ describe("resolveWslExecutablePath / discoverWsl", () => {
     vi.stubEnv("windir", root);
     vi.stubEnv("PATH", "");
     expect(resolveWslExecutablePath()).toBeNull();
-    await expect(discoverWsl()).resolves.toEqual({ executable: null, distros: [], version: "unknown" });
+    await expect(discoverWsl()).resolves.toEqual({ executable: null, distros: [], version: "unknown", wsl1Only: false });
   });
 
   it("找不到 wsl.exe 时 resolveWslExecutable 返回 null", async () => {

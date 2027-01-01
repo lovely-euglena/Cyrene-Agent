@@ -17,6 +17,9 @@
 import { spawn, type ChildProcess } from "child_process";
 import fs from "fs";
 import path from "path";
+import type { WslDiscoveryResult, WslVersionKind } from "../../shared/wsl-types";
+
+export type { WslVersionKind };
 
 /** WSL 探测超时：wsl.exe 冷启动可能数百毫秒，给足 5s，超时视为不可用。 */
 export const WSL_PROBE_TIMEOUT_MS = 5_000;
@@ -37,18 +40,8 @@ export interface ResolvedWslExecutable extends WslTarget {
   kind: "wsl";
 }
 
-/** WSL 版本形态：store = 新版（`wsl --version` 可用）；inbox-legacy = 旧内置版；unknown = 探测失败。 */
-export type WslVersionKind = "store" | "inbox-legacy" | "unknown";
-
-/** WSL 探测结果：可执行文件与已安装发行版列表。 */
-export interface WslDiscovery {
-  /** wsl.exe 路径；null = 本机找不到 wsl.exe */
-  executable: string | null;
-  /** 已安装发行版名（`wsl -l -q` 的解析结果，已去 BOM/NUL/空行） */
-  distros: string[];
-  /** 版本形态（IKKNG7：低版本/不支持时设置页给出升级指引） */
-  version: WslVersionKind;
-}
+/** WSL 探测结果：可执行文件、已安装发行版列表、版本形态与 WSL1 状态。 */
+export type WslDiscovery = WslDiscoveryResult;
 
 /** WSL 调用规格：与 cmd/bash 的 buildDirectShellInvocation 返回结构对齐。 */
 export interface WslInvocation {
@@ -150,18 +143,103 @@ export function listWslDistros(
   });
 }
 
-// ── 探测缓存 ────────────────────────────────────────────
-// 关闭态零开销：调用方（设置页/首次 shell:wsl）主动探测时才 spawn，结果缓存 30s。
-let discoveryCache: { executable: string; distros: string[]; version: WslVersionKind; at: number } | null = null;
+/** 解析 `wsl -l -v` 输出中的发行版 WSL 版本号（1/2）；忽略表头/空行/无法解析行。 */
+export function parseWslDistroVersions(text: string): Array<1 | 2> {
+  const versions: Array<1 | 2> = [];
+  for (const rawLine of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const line = rawLine.replace(/\0/g, "").trim();
+    if (!line) continue;
+    const match = /\s([12])\s*$/.exec(line);
+    if (!match) continue;
+    versions.push(Number(match[1]) as 1 | 2);
+  }
+  return versions;
+}
 
 /**
- * 版本形态探测（IKKNG7）：新版 WSL（Store 版）支持 `wsl --version`；旧内置版
- * （inbox legacy）不认识该参数（非零退出）。判定只看进程退出码，不解析输出文案
- * （本地化输出不稳定）。失败/超时归 unknown（宁可不提示版本问题，不误报）。
+ * 枚举已安装发行版的 WSL 版本号（`wsl -l -v`）。失败/超时/未安装返回空列表。
+ *
+ * @param args 仅测试注入用；生产固定 `-l -v`
+ */
+export function listWslDistroVersions(
+  executable: string,
+  timeoutMs: number = WSL_PROBE_TIMEOUT_MS,
+  args: string[] = ["-l", "-v"],
+): Promise<Array<1 | 2>> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    const finish = (value: Array<1 | 2>) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
+
+    let child: ChildProcess;
+    try {
+      child = spawn(executable, args, {
+        windowsHide: true,
+        shell: false,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch {
+      finish([]);
+      return;
+    }
+
+    const chunks: Buffer[] = [];
+    child.stdout?.on("data", (chunk: Buffer) => { chunks.push(chunk); });
+    child.on("error", () => finish([]));
+    child.on("close", () => finish(parseWslDistroVersions(decodeWslText(Buffer.concat(chunks)))));
+    timer = setTimeout(() => {
+      try { child.kill("SIGKILL"); } catch { /* 已退出则忽略 */ }
+      finish([]);
+    }, timeoutMs);
+  });
+}
+
+// ── 探测缓存 ────────────────────────────────────────────
+// 关闭态零开销：调用方（设置页/首次 shell:wsl）主动探测时才 spawn，结果缓存 30s。
+let discoveryCache: {
+  executable: string;
+  distros: string[];
+  version: WslVersionKind;
+  wsl1Only: boolean;
+  at: number;
+} | null = null;
+
+/** store 版 `wsl --version` 输出形如 "WSL 版本: 2.2.4.0"（本地化文案 + 三/四段版本号）。 */
+const WSL_VERSION_OUTPUT_PATTERN = /WSL[^\n]{0,24}\d+\.\d+\.\d+(\.\d+)?/;
+
+/** 旧内置版 WSL 对 `--version` 的报错特征（本地化两形态；仅此特征判 inbox-legacy）。 */
+const WSL_INLEGACY_OUTPUT_PATTERN = /无效的命令行选项|命令行参数无效|invalid command line option/i;
+
+/**
+ * 版本形态探测的纯分类逻辑（IKKNG7）：新版 WSL（Store 版）支持 `wsl --version`；
+ * 旧内置版不认识该参数并报“命令行选项无效”。失败语义必须区分：
+ * - 退出码 0，或输出中确有 WSL 版本号（个别构建非零退出但输出版本信息）→ store
+ * - 非零且命中旧内置版参数报错特征 → inbox-legacy
+ * - 其余非零/失败（服务未启动、权限、安装损坏、瞬时错误）→ unknown，不误报“版本过低”
+ */
+export function classifyVersionProbe(code: number | null, output: string): WslVersionKind {
+  if (code === 0) return "store";
+  if (WSL_VERSION_OUTPUT_PATTERN.test(output)) return "store";
+  if (WSL_INLEGACY_OUTPUT_PATTERN.test(output)) return "inbox-legacy";
+  return "unknown";
+}
+
+/**
+ * 探测 WSL 版本形态。同时捕获 stdout/stderr（stderr 消费防管道阻塞），攒 Buffer 后统一
+ * 经 decodeWslText 解码（wsl.exe 在中文 Windows 上为 UTF-16LE，逐块 toString 会切碎字符），
+ * 再交给 classifyVersionProbe 分类；spawn 失败/超时归 unknown。
+ *
+ * @param args 仅测试注入用；生产固定 `--version`
  */
 export function probeWslVersionKind(
   executable: string,
   timeoutMs: number = WSL_PROBE_TIMEOUT_MS,
+  args: string[] = ["--version"],
 ): Promise<WslVersionKind> {
   return new Promise((resolve) => {
     let settled = false;
@@ -175,17 +253,30 @@ export function probeWslVersionKind(
 
     let child: ChildProcess;
     try {
-      child = spawn(executable, ["--version"], {
+      child = spawn(executable, args, {
         windowsHide: true,
         shell: false,
-        stdio: ["ignore", "ignore", "ignore"],
+        stdio: ["ignore", "pipe", "pipe"],
       });
     } catch {
       finish("unknown");
       return;
     }
+
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    child.stdout?.on("data", (chunk: Buffer | string) => {
+      stdoutChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    child.stderr?.on("data", (chunk: Buffer | string) => {
+      stderrChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
     child.on("error", () => finish("unknown"));
-    child.on("close", (code) => finish(code === 0 ? "store" : "inbox-legacy"));
+    child.on("close", (code) => {
+      const stdout = decodeWslText(Buffer.concat(stdoutChunks));
+      const stderr = decodeWslText(Buffer.concat(stderrChunks));
+      finish(classifyVersionProbe(code, `${stdout}\n${stderr}`));
+    });
     timer = setTimeout(() => {
       try { child.kill("SIGKILL"); } catch { /* 已退出则忽略 */ }
       finish("unknown");
@@ -193,10 +284,10 @@ export function probeWslVersionKind(
   });
 }
 
-/** 探测 WSL：定位 wsl.exe 并枚举发行版，带短 TTL 缓存。 */
+/** 探测 WSL：定位 wsl.exe、枚举发行版/版本号并探测版本形态，带短 TTL 缓存。 */
 export async function discoverWsl(timeoutMs: number = WSL_PROBE_TIMEOUT_MS): Promise<WslDiscovery> {
   const executable = resolveWslExecutablePath();
-  if (!executable) return { executable: null, distros: [], version: "unknown" };
+  if (!executable) return { executable: null, distros: [], version: "unknown", wsl1Only: false };
 
   const now = Date.now();
   if (
@@ -204,15 +295,22 @@ export async function discoverWsl(timeoutMs: number = WSL_PROBE_TIMEOUT_MS): Pro
     && discoveryCache.executable === executable
     && now - discoveryCache.at < WSL_DISCOVERY_CACHE_TTL_MS
   ) {
-    return { executable, distros: discoveryCache.distros, version: discoveryCache.version };
+    return {
+      executable,
+      distros: discoveryCache.distros,
+      version: discoveryCache.version,
+      wsl1Only: discoveryCache.wsl1Only,
+    };
   }
 
-  const [distros, version] = await Promise.all([
+  const [distros, distroVersions, version] = await Promise.all([
     listWslDistros(executable, timeoutMs),
+    listWslDistroVersions(executable, timeoutMs),
     probeWslVersionKind(executable, timeoutMs),
   ]);
-  discoveryCache = { executable, distros, version, at: Date.now() };
-  return { executable, distros, version };
+  const wsl1Only = distroVersions.length > 0 && distroVersions.every((item) => item === 1);
+  discoveryCache = { executable, distros, version, wsl1Only, at: Date.now() };
+  return { executable, distros, version, wsl1Only };
 }
 
 /** 清空探测缓存（设置变更/测试用）。 */

@@ -1248,7 +1248,13 @@
       "section2": {
         "title": "2. Scope of Use and Third-Party Content",
         "p1": "The original source code of this project is licensed under the MIT License. That license does not apply to third-party content related to \"Cyrene\" and Honkai: Star Rail, including characters, likenesses, settings, images, audio, text, and trademarks.",
-        "p2": "This project grants no commercial-use or sublicensing rights over such third-party content. For acts involving such content — copying, distribution, public display, livestreaming, paid services, or commercial promotion — users must comply with the original rights holders' licensing policies and applicable laws and regulations, and bear the corresponding responsibility themselves."
+        "p2": "This project grants no commercial-use or sublicensing rights over such third-party content. For acts involving such content — copying, distribution, public display, livestreaming, paid services, or commercial promotion — users must comply with the original rights holders' licensing policies and applicable laws and regulations, and bear the corresponding responsibility themselves.",
+        "forkLabel": "This fork's maintainer (community edition)",
+        "forkNote": ": community-maintained fork, not the original author's official release.",
+        "forkGithubLabel": "GitHub: ",
+        "forkGithubLink": "lovely-euglena/Cyrene-Agent",
+        "forkGiteeLabel": "Gitee: ",
+        "forkGiteeLink": "ygwill/cyrene-agent"
       },
       "section3": {
         "title": "3. User Responsibility",
@@ -1569,6 +1575,8 @@
       "gpuInternals": "View GPU status",
       "about": "About Cyrene",
       "aboutDescription": "A lightweight desktop companion for emotional support.",
+      "aboutForkTitle": "Community fork information",
+      "aboutForkDescription": "This app is a community-maintained fork (community edition, not the original author's official release)",
       "softwareUpdate": "Software update",
       "save": "Save settings"
     },
@@ -2209,6 +2217,7 @@
       "wslNotDetected": "WSL not detected (wsl.exe unavailable); install via Settings → Apps → Optional Features, or run wsl --install in PowerShell",
       "wslNoDistro": "No installed distribution found; run wsl --install -d <distro> in PowerShell, or install one from Microsoft Store",
       "wslOutdated": "WSL is outdated (legacy inbox version); some distros may be unsupported. Run wsl --update in PowerShell, then Detect again",
+      "wsl1Only": "Only WSL 1 distributions detected; run wsl --update in PowerShell to update WSL, and wsl --set-version <distro> 2 to switch a distribution to WSL 2",
       "on": "On",
       "off": "Off",
       "save": "Save preferences",

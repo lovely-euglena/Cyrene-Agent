@@ -6,6 +6,7 @@ import type { PluginManagementApi, PluginPanelApi } from "../shared/plugin-manag
 import type { MomentsApi } from "../shared/moments-types";
 import type { WorkspaceListResult, WorkspaceReadResult } from "../shared/workspace-files-types";
 import type { OpenInAppListResult, OpenInAppOpenResult } from "../shared/open-in-app-types";
+import type { WslDiscoveryResult } from "../shared/wsl-types";
 
 interface SystemApi {
   openExternal: (url: string) => Promise<{ ok: boolean; error?: string }>;
@@ -109,8 +110,8 @@ interface SettingsWindowApi {
   getOcrStatus?: () => Promise<import("../shared/ocr").OcrStatus>;
   // 文档转换（偏好设置：Pandoc 路径检测，走 .NET 文档组件）
   detectPandoc?: (pandocPath?: string) => Promise<{ ok: boolean; version?: string; exe?: string; formats?: number; error?: string }>;
-  // WSL（偏好设置：探测本机 WSL 与已安装发行版，只读）
-  detectWsl?: () => Promise<{ executable: string | null; distros: string[]; version: "store" | "inbox-legacy" | "unknown" }>;
+  // WSL（偏好设置：探测本机 WSL 与已安装发行版，只读；force=true 跳过缓存重新探测）
+  detectWsl?: (force?: boolean) => Promise<WslDiscoveryResult>;
   // WSL（偏好设置：重启 WSL，让 Windows 侧分区/盘符变更后的挂载刷新）
   restartWsl?: () => Promise<{ ok: boolean; error?: string }>;
   // 云存储（云存储设置页：档案 CRUD + 测试连接）

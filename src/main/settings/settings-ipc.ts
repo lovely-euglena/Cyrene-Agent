@@ -37,7 +37,7 @@ import { getTimeoutSettings, saveTimeoutSettings } from "../timeout-manager";
 import type { syncVolcanoSearchMcp } from "./general-settings-lifecycle";
 import type { syncPlaywrightMcp, syncFilesystemMcp } from "../sync-mcp-builtin";
 import { broadcastChatsChanged } from "../chats/chats-ipc";
-import { discoverWsl, restartWsl } from "../orchestrator/wsl-runtime";
+import { discoverWsl, resetWslDiscoveryCache, restartWsl } from "../orchestrator/wsl-runtime";
 import { normalizeMemoryMode, type MemoryMode } from "../memory/memory-mode";
 import { getEffectiveUiTheme, watchSystemUiTheme } from "../system-ui-theme";
 
@@ -273,10 +273,17 @@ export function registerSettingsIpc(deps: SettingsIpcDependencies): void {
     detectPandoc(typeof pandocPath === "string" ? pandocPath : ""),
   );
 
-  // WSL：设置页只读探测（定位 wsl.exe + 枚举发行版 + 版本形态，带 30s 缓存，不触发安装）
-  ipc.handle(IPC.SETTINGS_WSL_DETECT, async () => {
+  // WSL：设置页只读探测（定位 wsl.exe + 枚举发行版/版本 + 版本形态，带 30s 缓存，不触发安装）；
+  // 用户显式「重新检测」传 force=true，跳过 30s 缓存（升级 WSL 后立即看到新结果）。
+  ipc.handle(IPC.SETTINGS_WSL_DETECT, async (_event, force: unknown) => {
+    if (force === true) resetWslDiscoveryCache();
     const discovery = await discoverWsl();
-    return { executable: discovery.executable, distros: discovery.distros, version: discovery.version };
+    return {
+      executable: discovery.executable,
+      distros: discovery.distros,
+      version: discovery.version,
+      wsl1Only: discovery.wsl1Only,
+    };
   });
 
   // WSL：设置页「重启 WSL」（wsl --shutdown）。由用户 UI 显式触发，用于让 Windows 侧

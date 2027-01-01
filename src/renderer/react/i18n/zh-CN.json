@@ -1248,7 +1248,13 @@
       "section2": {
         "title": "2. 使用范围与第三方内容",
         "p1": "本项目原创源代码依 MIT License 授权。该许可不适用于“昔涟”及《崩坏：星穹铁道》相关的角色、形象、设定、图像、音频、文本、商标等第三方内容。",
-        "p2": "本项目不授予上述第三方内容的商业使用权或再许可权。涉及相关内容的复制、传播、公开展示、直播、收费服务、商业推广等行为，用户应自行遵守原权利人的授权政策及适用法律法规，并自行承担相应责任。"
+        "p2": "本项目不授予上述第三方内容的商业使用权或再许可权。涉及相关内容的复制、传播、公开展示、直播、收费服务、商业推广等行为，用户应自行遵守原权利人的授权政策及适用法律法规，并自行承担相应责任。",
+        "forkLabel": "本 fork 维护者（社区版）",
+        "forkNote": "：社区接力维护的社区版，非原作者官方发行版。",
+        "forkGithubLabel": "GitHub：",
+        "forkGithubLink": "lovely-euglena/Cyrene-Agent",
+        "forkGiteeLabel": "Gitee：",
+        "forkGiteeLink": "ygwill/cyrene-agent"
       },
       "section3": {
         "title": "3. 用户责任",
@@ -1569,6 +1575,8 @@
       "gpuInternals": "查看 GPU 状态",
       "about": "关于昔涟",
       "aboutDescription": "轻量情感陪伴桌面 Agent",
+      "aboutForkTitle": "社区版信息（Fork）",
+      "aboutForkDescription": "本应用为社区接力维护的 fork（社区版，非原作者官方发行版）",
       "softwareUpdate": "软件更新",
       "save": "保存设置"
     },
@@ -2209,6 +2217,7 @@
       "wslNotDetected": "未检测到 WSL（wsl.exe 不可用）；可在「设置 → 应用 → 可选功能」安装，或 PowerShell 运行 wsl --install",
       "wslNoDistro": "未发现已安装的发行版；PowerShell 运行 wsl --install -d <发行版名>，或从 Microsoft Store 安装",
       "wslOutdated": "WSL 版本过低（旧内置版），部分发行版可能不受支持；在 PowerShell 运行 wsl --update 升级后点「重新检测」",
+      "wsl1Only": "仅检测到 WSL1 发行版；在 PowerShell 运行 wsl --update 升级 WSL，并用 wsl --set-version <发行版名> 2 切换到 WSL2",
       "on": "开启",
       "off": "关闭",
       "save": "保存偏好",

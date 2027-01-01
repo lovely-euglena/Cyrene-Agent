@@ -273,4 +273,42 @@ describe("模型清单编辑组件", () => {
     expect(payload.models).toEqual(expected);
     expect(payload.model).toBe(expected[0]);
   });
+
+  it("全多模态供应商隐藏多模态标记", async () => {
+    installSettings([{
+      ...MULTI_PROFILE,
+      modelOptions: {
+        "glm-x": { multimodal: true },
+        "glm-flash": { multimodal: true },
+        "glm-mini": { multimodal: true },
+      },
+    }], "p-multi");
+    const host = await renderPanel();
+    expect(listItems(host)).toHaveLength(3);
+    expect(host.querySelectorAll(".cy-model-list-item__image")).toHaveLength(0);
+  });
+
+  it("单一模型供应商同样隐藏多模态标记", async () => {
+    installSettings([{
+      ...LEGACY_PROFILE,
+      modelOptions: { "old-model": { multimodal: true } },
+    }], "p-legacy");
+    const host = await renderPanel();
+    expect(listItems(host)).toHaveLength(1);
+    expect(host.querySelectorAll(".cy-model-list-item__image")).toHaveLength(0);
+  });
+
+  it("混合多模态清单仅对多模态模型显示标记", async () => {
+    installSettings([{
+      ...MULTI_PROFILE,
+      modelOptions: {
+        "glm-x": { multimodal: true },
+        "glm-flash": { multimodal: true },
+        "glm-mini": { multimodal: false },
+      },
+    }], "p-multi");
+    const host = await renderPanel();
+    const rows = listItems(host);
+    expect(rows.map((row) => Boolean(row.querySelector(".cy-model-list-item__image")))).toEqual([true, true, false]);
+  });
 });
