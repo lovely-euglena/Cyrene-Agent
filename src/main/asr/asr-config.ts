@@ -34,6 +34,7 @@ export interface DeepSeekAsrConfig {
 }
 
 export type AsrConfig = AliyunAsrConfig | MosslandAsrConfig | LocalAsrConfig | MiniMaxAsrConfig | DeepSeekAsrConfig;
+export type AsrConfig = AliyunAsrConfig | MosslandAsrConfig | LocalAsrConfig | MiniMaxAsrConfig;
 
 let asrConfigGetter: (() => AsrConfig | null) | null = null;
 

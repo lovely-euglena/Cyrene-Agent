@@ -396,6 +396,27 @@ export function normalizeGeneralSettings(
     asrEngine: ["off", "aliyun", "mossland", "minimax", "local", "deepseek"].includes(String(input?.asrEngine))
       ? (input!.asrEngine as "off" | "aliyun" | "mossland" | "minimax" | "local" | "deepseek")
       : "off",
+    searchBochaKey: typeof input?.searchBochaKey === "string" ? input.searchBochaKey : "",
+    searchTavilyKey: typeof input?.searchTavilyKey === "string" ? input.searchTavilyKey : "",
+    searchMinimaxKey: typeof input?.searchMinimaxKey === "string" ? input.searchMinimaxKey : "",
+    searchAnySearchKey: typeof input?.searchAnySearchKey === "string" ? input.searchAnySearchKey : "",
+    emailEnabled: Boolean(input?.emailEnabled),
+    emailSmtpHost: typeof input?.emailSmtpHost === "string" ? input.emailSmtpHost : "",
+    emailSmtpPort: clampPort(input?.emailSmtpPort, DEFAULT_GENERAL_SETTINGS.emailSmtpPort),
+    emailSmtpSecure: input?.emailSmtpSecure === undefined
+      ? (clampPort(input?.emailSmtpPort, DEFAULT_GENERAL_SETTINGS.emailSmtpPort) === 465)
+      : Boolean(input.emailSmtpSecure),
+    emailSmtpUser: typeof input?.emailSmtpUser === "string" ? input.emailSmtpUser : "",
+    emailSmtpPass: typeof input?.emailSmtpPass === "string" ? input.emailSmtpPass : "",
+    emailFromName: typeof input?.emailFromName === "string" ? input.emailFromName : "",
+    emailImapHost: typeof input?.emailImapHost === "string" ? input.emailImapHost : "",
+    emailImapPort: clampPort(input?.emailImapPort, DEFAULT_GENERAL_SETTINGS.emailImapPort),
+    emailImapSecure: input?.emailImapSecure === undefined
+      ? (clampPort(input?.emailImapPort, DEFAULT_GENERAL_SETTINGS.emailImapPort) === 993)
+      : Boolean(input.emailImapSecure),
+    asrEngine: ["off", "aliyun", "mossland", "minimax", "local"].includes(String(input?.asrEngine))
+      ? (input!.asrEngine as "off" | "aliyun" | "mossland" | "minimax" | "local")
+      : "off",
     asrAliyunAppKey: typeof input?.asrAliyunAppKey === "string" ? input.asrAliyunAppKey : "",
     asrAliyunAccessKeyId: typeof input?.asrAliyunAccessKeyId === "string" ? input.asrAliyunAccessKeyId : "",
     asrAliyunAccessKeySecret: typeof input?.asrAliyunAccessKeySecret === "string" ? input.asrAliyunAccessKeySecret : "",
