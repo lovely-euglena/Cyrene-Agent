@@ -1,11 +1,10 @@
 import "../ui/base.css";
 import "./tasks.css";
 import "../ui/theme";
-import { getSchedulePanelItems } from "./task-filter";
-import type { ScheduledTask } from "../settings/scheduler/types";
+import { getSchedulePanelItems, type ScheduledTask } from "./task-filter";
 
 // ── 类型（后端契约） ──────────────────────────────────────────
-export interface TokenDayData {
+interface TokenDayData {
   date: string;       // "06-24"
   weekday: string;   // "周三"
   input: number;
@@ -16,6 +15,10 @@ export interface TokenDayData {
   cacheUsageRequests: number;
 }
 
+// ── preload 桥接 ─────────────────────────────────────────────
+// Window 成员声明统一在 renderer/global.d.ts（tokenUsage / cyreneScheduler /
+// tasks / sidebar），本文件不再重复 declare——重复声明类型不一致会触发
+// TS2717 合并冲突（tsc 盲区治理把 tasks/* 纳入检查后暴露）
 
 // 安全兜底：preload 未注入时不崩
 if (!window.tasks) {

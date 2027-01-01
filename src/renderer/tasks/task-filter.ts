@@ -1,9 +1,9 @@
-// 类型统一自 settings/scheduler（IPC 真实来源）；本文件只做展示过滤（不依赖 schedule.kind 分支）。
-export type { ScheduledTask } from "../settings/scheduler/types";
 import type { ScheduledTask } from "../settings/scheduler/types";
+export type { ScheduledTask };
+export type SchedulePanelMode = "today" | "upcoming" | "empty";
 
 export interface SchedulePanelItems {
-  mode: "today" | "upcoming" | "empty";
+  mode: SchedulePanelMode;
   totalCount: number;
   items: ScheduledTask[];
 }
