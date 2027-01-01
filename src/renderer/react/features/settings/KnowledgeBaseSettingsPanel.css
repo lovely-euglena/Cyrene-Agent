@@ -8,7 +8,8 @@
 .cy-knowledge-collection span, .cy-knowledge-collection small, .cy-knowledge-detail-header small, .cy-knowledge-document small, .cy-knowledge-result small, .cy-knowledge-result span { color: var(--rb-text-secondary); overflow-wrap: anywhere; }
 /* issue #222：详情卡内容贴边（截图中边框紧贴标题文字）——给 Card 内内容
    留出呼吸感，header 与后续区块拉开间距 */
-.cy-knowledge-settings .ant-card .ant-card-body { padding: 18px 20px; }
+/* 自研 Card 渲染为 div.cy-shadcn-card（非 antd）——选择器实挂（审查 P0） */
+.cy-knowledge-settings .cy-shadcn-card { padding: 18px 20px; }
 .cy-knowledge-detail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .cy-knowledge-detail-header > div { display: grid; gap: 3px; }
 .cy-knowledge-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }

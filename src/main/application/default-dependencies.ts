@@ -297,7 +297,11 @@ async function switchMemoryMode(mode: MemoryMode): Promise<void> {
     setMemoryMode(mode);
     enableSummaryMemoryScheduler(mode === "summary");
     await enableWikiMemoryScheduler(mode === "wiki");
-    resetReranker();
+    // reranker 与 memoryMode 解耦（审查 P1-1）：资料库是独立能力——非 vector 档位
+    // 仍按 rerankerMode 保留重排序（KB 检索链用），只有用户显式选 none 才 reset
+    const modelSettings = loadModelSettings();
+    if (modelSettings.rerankerMode === "none") resetReranker();
+    else await initReranker(modelSettings.rerankerMode);
     await disposeVectorMemory();
     return;
   }

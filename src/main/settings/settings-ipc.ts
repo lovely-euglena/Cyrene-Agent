@@ -438,8 +438,10 @@ export function registerSettingsIpc(deps: SettingsIpcDependencies): void {
   ipc.handle(IPC.RERANKER_SET_MODE, async (_event, mode: "standard" | "v2-m3" | "none") => {
     const current = getModelSettings();
     saveModelSettings({ ...current, rerankerMode: mode });
-    if (normalizeMemoryMode(current.memoryMode) === "vector") await initReranker(mode);
-    else resetReranker();
+    // reranker 与 memoryMode 解耦（审查 P1-1）：KB 检索链独立于 vector 记忆档位，
+    // rerankerMode=none 才 reset，否则（重）初始化——initReranker 内部未安装自动降级
+    if (mode === "none") resetReranker();
+    else await initReranker(mode);
     console.log("[Cyrene] reranker mode switched to", mode);
     return true;
   });

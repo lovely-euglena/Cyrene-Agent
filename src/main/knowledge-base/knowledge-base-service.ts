@@ -463,7 +463,7 @@ export class KnowledgeBaseService {
     // 此前知识库检索完全没接重排序（worker sqlite FTS 独立链路），与
     // rag/memory 链（HybridRetriever.rerankCandidates）不一致。
     const reranker = getReranker();
-    type Scored = { candidate: KnowledgeDocument; text: string };
+    type Scored = { candidate: KnowledgeDocument; text: string; excerpt: string };
     const scored: Scored[] = [];
     for (const candidate of candidates) {
       const collection = collectionById.get(candidate.collectionId);
@@ -474,15 +474,17 @@ export class KnowledgeBaseService {
         const current = this.manifest.collections.find((item) => item.id === collection.id && item.enabled);
         if (!current || !isRegisteredPath(current, candidate.path) ||
           (options.forModel && !this.visibleCollections(options.workspaceRoot).some((item) => item.id === collection.id))) continue;
-        scored.push({ candidate, text });
+        // 送 reranker 的文本：命中行附近 ±1200 字符窗口——整份文件透传会让 sidecar
+        // 只对文件头 512 token 打分 + 大文件撑爆 64MB 帧/超时（审查 P1-2）
+        scored.push({ candidate, text, excerpt: sourceExcerpt(text, normalized).excerpt });
       } catch { /* Changed or missing sources are never returned as current evidence. */ }
     }
     let ordered = scored;
     if (reranker && scored.length > 1) {
       try {
-        const reranked = await reranker.rerank(normalized, scored.map((item) => item.text));
+        const reranked = await reranker.rerank(normalized, scored.map((item) => item.excerpt));
         const scoreMap = new Map(reranked.map((r) => [r.text, r.score]));
-        ordered = [...scored].sort((a, b) => (scoreMap.get(b.text) ?? 0) - (scoreMap.get(a.text) ?? 0));
+        ordered = [...scored].sort((a, b) => (scoreMap.get(b.excerpt) ?? 0) - (scoreMap.get(a.excerpt) ?? 0));
       } catch (error) {
         console.warn("[knowledge-base] reranker failed, keeping worker order:", error);
       }
