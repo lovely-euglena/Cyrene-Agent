@@ -790,10 +790,17 @@ function ToolExecutionContent({ tools }: { tools: ToolExecutionRecord[] }) {
   const mergedChanges = new Map<string, ToolFileChange>();
   for (const tool of changeTools) {
     const parsed = tool.changes?.length ? tool.changes : (tool.result ? extractFileChanges(tool.result) : null) ?? [];
-    for (const change of parsed) mergedChanges.set(`${change.kind}:${change.file}`, change);
+    for (const change of parsed) {
+      // 聚合键按文件归一（后一次覆盖前一次，保留最终态）——kind:file 键会让同一文件
+      // 先 added 后 modified 留两行、统计重复累加（审查 P1-1①）
+      mergedChanges.set(change.file, change);
+    }
   }
   const roundChanges = [...mergedChanges.values()];
   const singleToolChanges = changeTools.length === 1 ? roundChanges : [];
+  // 聚合卡触发按「带变更的工具数」而非合并后条数——同文件同 kind 连续两次编辑会被
+  // 覆盖成 1 条，按条数判定则聚合卡不渲染、工具卡散落（审查 P1-1②）
+  const shouldAggregate = changeTools.length > 1;
   return (
     <section className="cy-tool-executions" aria-label={t("messageList.toolExecutionsAria")}>
       {/* 工具卡一律默认折叠：只露标题和状态，输出细节由用户点开查看 */}
@@ -803,7 +810,7 @@ function ToolExecutionContent({ tools }: { tools: ToolExecutionRecord[] }) {
         items={[
           // 聚合卡置于回合顶部（OpenCode 同款：turn 级"已改文件"块）；单工具场景
           // 工具卡自身保留完整卡，不重复渲染
-          ...(roundChanges.length > 1 ? [{
+          ...(shouldAggregate ? [{
             key: "__round-changes__",
             title: t("fileChange.summary", { count: roundChanges.length }),
             description: (
@@ -819,7 +826,7 @@ function ToolExecutionContent({ tools }: { tools: ToolExecutionRecord[] }) {
           ...(tools.map((tool): ThoughtChainItemType => {
             const presentation = describeToolExecution(tool);
             const parsed = tool.changes?.length ? tool.changes : tool.result ? extractFileChanges(tool.result) : null;
-            const absorbIntoRound = roundChanges.length > 1 && parsed !== null;
+            const absorbIntoRound = shouldAggregate && parsed !== null;
             return {
               key: tool.id,
               title: presentation.label,

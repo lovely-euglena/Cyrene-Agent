@@ -89,3 +89,26 @@ describe("FileChangeCard", () => {
     expect(html.match(/aria-expanded="false"/g)).toHaveLength(1);
   });
 });
+
+describe("高亮缓存指纹与懒高亮撤下（审查修复回归）", () => {
+  it("同文件同行数、只改中间行的两份 diff 指纹不同（不再碰撞渲染旧文本）", async () => {
+    const { cacheHighlightKey } = await import("./FileChangeCard");
+    const mk = (mid: string) => [
+      { type: "context" as const, text: "const a = 1;" },
+      { type: "remove" as const, text: "const b = 2;" },
+      { type: "add" as const, text: mid },
+      { type: "context" as const, text: "const c = 3;" },
+    ];
+    const k1 = cacheHighlightKey("x.ts", "theme-a", mk("const b = 20;"));
+    const k2 = cacheHighlightKey("x.ts", "theme-a", mk("const b = 99;"));
+    expect(k1).not.toBe(k2);
+    // 同内容稳定（LRU 命中前提）
+    expect(k1).toBe(cacheHighlightKey("x.ts", "theme-a", mk("const b = 20;")));
+  });
+
+  it("懒高亮分支已撤下：无 DIFF_HIGHLIGHT_LIMIT / 空 token 补齐残留", async () => {
+    const src = await import("node:fs").then((fs) => fs.promises.readFile(new URL("./FileChangeCard.tsx", import.meta.url), "utf8"));
+    expect(src).not.toContain("DIFF_HIGHLIGHT_LIMIT");
+    expect(src).not.toContain("Array.from({ length:");
+  });
+});

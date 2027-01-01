@@ -20,13 +20,15 @@ import { getSyntaxHighlighter, syntaxLanguageForFile, syntaxThemeForUi } from ".
 // key = 文件+主题+diff 指纹）——重复展开/切回不再重算 shiki。
 const HIGHLIGHT_CACHE_LIMIT = 16;
 const highlightCache = new Map<string, ThemedToken[][]>();
-function cacheHighlightKey(file: string, theme: string, lines: ToolDiffLine[]): string {
-  const fingerprint = lines.length + "\0" + (lines[0]?.text ?? "") + "\0" + (lines[lines.length - 1]?.text ?? "") + "\0" + lines.filter((l) => l.type !== "hunk").length;
+export function cacheHighlightKey(file: string, theme: string, lines: ToolDiffLine[]): string {
+  // 指纹包含全部行内容（type+text）——首末行+行数指纹在同文件同行数只改中间行的
+  // 覆盖写场景会碰撞，命中后渲染旧 diff 文本（审查 P1-2）
+  const fingerprint = `${lines.length}\0` + lines.map((l) => `${l.type}\u0001${l.text}`).join("\0");
   return `${file}\0${theme}\0${fingerprint}`;
 }
 
-/** 大 diff 懒高亮阈值：超过则只高亮前 N 行（其余原样着色）。 */
-const DIFF_HIGHLIGHT_LIMIT = 400;
+// 大 diff 懒高亮分支已撤下（审查 P0：上游数据链单文件 diff 截断 60 行，>400 不可达；
+// 且空 token 补齐会致 401 行起白屏）。待后续真有未截断数据源再以内容感知方式重做。
 
 // 只存 i18n key（t() 不能出现在模块顶层常量里），展示文案在组件内求值。
 const KIND_LABEL_KEYS: Record<ToolFileChange["kind"], string> = {
@@ -189,18 +191,16 @@ function FileChangeRow({
     // issue #174（学习 OpenCode）：大 diff 懒高亮——超过阈值的展开只高亮前
     // HIGHLIGHT_LIMIT 行（其余原样等宽着色），避免大文件展开卡死渲染线程。
     const code = diffLines.map((line) => line.type === "hunk" ? "" : line.text).join("\n");
-    const limit = code.split("\n").length > DIFF_HIGHLIGHT_LIMIT;
-    const clipped = limit ? diffLines.slice(0, DIFF_HIGHLIGHT_LIMIT).map((line) => line.type === "hunk" ? "" : line.text).join("\n") : code;
     getSyntaxHighlighter()
-      .then((highlighter) => highlighter.codeToTokens(clipped, { lang: language, theme: syntaxThemeForUi(uiTheme) }))
+      .then((highlighter) => highlighter.codeToTokens(code, { lang: language, theme: syntaxThemeForUi(uiTheme) }))
       .then((highlight) => {
         if (cancelled) return;
-        const tokens = limit
-          ? [...highlight.tokens, ...Array.from({ length: code.split("\n").length - DIFF_HIGHLIGHT_LIMIT }, () => [] as ThemedToken[])]
-          : highlight.tokens;
+        const tokens = highlight.tokens;
         highlightCache.set(cacheKey, tokens);
         if (highlightCache.size > HIGHLIGHT_CACHE_LIMIT) {
-          highlightCache.delete(highlightCache.keys().next().value as string);
+          // LRU：命中时先 delete 再 set（原实现淘汰最早插入项，是 FIFO——审查 P1-2）
+          const eldest = highlightCache.keys().next().value as string;
+          if (eldest !== undefined) highlightCache.delete(eldest);
         }
         setHighlightedLines(tokens);
       })
