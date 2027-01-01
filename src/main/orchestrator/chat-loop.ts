@@ -294,7 +294,9 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<AgentLoopRe
     try {
       const response = await (options.streamChat ?? streamChatWithSdk)({
         adapter: options.adapter,
-        request: effectiveRequest,
+        // 审查修复（!236 P0-1）：流式分支此前传 effectiveRequest——上面算好的
+        // preparedRequest（DS Files 大图预处理）被丢弃，预处理形同虚设。
+        request: preparedRequest,
         config: vendorConfig,
         timeoutMs: remainingBudget(),
         signal: attempt.signal,

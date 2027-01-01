@@ -24,7 +24,10 @@ export function isDeepSeekApiBase(baseUrl: string): boolean {
   }
 }
 
-export const DS_DEFAULT_EXPIRES_SECONDS = 7 * 24 * 3600; // 7d（#207：源头抑制堆积）
+// 审查修复（!236 P1-1）：#207 13:01 设计修正——对话图片一旦进入会话历史即永久保护，
+// 默认 7 天会让历史引用的图片在服务端过期（后续引用 400）。默认改为不上传 expires
+// （DS 服务端默认永久）；仅显式临时图场景传有限期。
+export const DS_DEFAULT_EXPIRES_SECONDS: number | undefined = undefined;
 /** 原始字节超过该阈值的 data URL 图片改走 file_id（32 MiB 内联限制留 8 MiB 余量）。 */
 export const DS_FILE_INLINE_THRESHOLD_BYTES = 24 * 1024 * 1024;
 const DS_QUOTA_BYTES = 25 * 1024 * 1024 * 1024; // 25 GiB
@@ -81,12 +84,16 @@ export async function createDeepSeekFile(
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(bytes)]), filename);
   form.append("purpose", "user_data");
-  form.append("expires_after[anchor]", "created_at");
-  form.append("expires_after[seconds]", String(Math.min(Math.max(expiresSeconds, 3600), 2592000)));
+  if (expiresSeconds !== undefined) {
+    form.append("expires_after[anchor]", "created_at");
+    form.append("expires_after[seconds]", String(Math.min(Math.max(expiresSeconds, 3600), 2592000)));
+  }
   const res = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/files`, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}` },
     body: form,
+    // 审查修复（P1-3）：出网调用加超时（32MiB 上传 60s 足够；卡死不再无限挂起）
+    signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
