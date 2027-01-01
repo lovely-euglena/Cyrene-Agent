@@ -474,7 +474,6 @@ public static class LlmStreamSelfTest
                 ctx.Response.ContentLength64 = bytes.Length;
                 await ctx.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
                 await ctx.Response.OutputStream.FlushAsync().ConfigureAwait(false);
-                chunkOnce = true;
                 await Task.Delay(50).ConfigureAwait(false);
                 ctx.Response.Close();
             });
