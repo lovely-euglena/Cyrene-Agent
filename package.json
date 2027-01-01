@@ -19,6 +19,7 @@
     "check:plugin-schema": "node scripts/plugin-sdk/generate-schema.mjs --check",
     "build:preload": "node scripts/build/desktop-typescript.mjs preload && node scripts/build/learn-exam-preload.mjs",
     "check:main": "tsc -p tsconfig.main.json --noEmit",
+    "check:settings": "tsc -p tsconfig.settings.json",
     "check:preload": "tsc -p tsconfig.preload.json --noEmit",
     "check:renderer": "tsc -p tsconfig.renderer.json",
     "sync:file-icons": "node scripts/sync-file-icons.mjs",

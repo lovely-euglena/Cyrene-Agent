@@ -475,6 +475,8 @@ const settingsApi = {
   // 昔涟设置：RAG 模型操作（与 native 昔涟 section 同一实现）
   cyreneModelAction: (verb: "open-docs" | "open-dir" | "open-site" | "open-model-downloader" | "check-model-update" | "delete-embedding") =>
     ipcRenderer.invoke(IPC.SETTINGS_CYRENE_MODEL_ACTION, verb),
+  deleteEmbeddingModel: (model: string) =>
+    ipcRenderer.invoke(IPC.EMBEDDING_DELETE, { model }) as Promise<{ ok: boolean; error?: string; removed?: string[] }>,
   getTimeoutSettings: () => ipcRenderer.invoke(IPC.SETTINGS_GET_TIMEOUT_SETTINGS),
   saveTimeoutSettings: (config: unknown) => ipcRenderer.invoke(IPC.SETTINGS_SAVE_TIMEOUT_SETTINGS, config),
   pickUiFont: () => ipcRenderer.invoke(IPC.SETTINGS_PICK_UI_FONT) as Promise<string | null>,

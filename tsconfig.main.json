@@ -27,6 +27,7 @@
   "exclude": [
     "src/shared/renderer-base.ts",
     "src/main/**/*.test.ts",
+    "src/cli/**/*.test.ts",
     "src/plugins/**/*.test.ts"
   ]
 }

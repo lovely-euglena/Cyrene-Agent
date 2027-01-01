@@ -267,7 +267,7 @@ declare global {
     };
     tokenUsage?: {
       /** 实际 IPC 返回 {days, models} 报表对象（与 token-usage-store 的 getUsageReport 对齐） */
-      get: (days: number) => Promise<{ days: import("./tasks/tasks").TokenDayData[]; models?: Record<string, unknown> }>;
+      get: (days: number) => Promise<{ days: import("./tasks/tasks").TokenDayData[]; models?: Array<import("./tasks/tasks").TokenDayData & { model: string }> }>;
     };
     schedulerEvents?: { onEvent: (cb: (event: unknown) => void) => () => void };
     sidebar?: { openSettings: (section?: string) => void };
