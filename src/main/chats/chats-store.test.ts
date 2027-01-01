@@ -548,6 +548,27 @@ describe("chats store", () => {
     ]);
   });
 
+  it("索引回读保留 lastOpenedAt（!199 P1-4：重启后排序不退化、不触发重写）", async () => {
+    const root = path.join(electronMock.userDataDir, "cyrene-chats");
+    fs.mkdirSync(path.join(root, "sessions"), { recursive: true });
+    const indexRows = [{
+      id: "opened-one", title: "打开过的会话", identityId: null,
+      createdAt: 1, updatedAt: 2, messageCount: 1,
+      mode: "chat", pinned: false, lastOpenedAt: 1700000000000,
+    }];
+    fs.writeFileSync(path.join(root, "index.json"), JSON.stringify(indexRows));
+
+    const store = await import("./chats-store");
+    store.initialize();
+
+    // 回读后字段保留（排序层据此「打开就算」，否则回退 updatedAt）
+    expect(store.listSessions()).toEqual([
+      expect.objectContaining({ id: "opened-one", lastOpenedAt: 1700000000000 }),
+    ]);
+    // #IKJSNC P1-2 契约保持：当前格式索引不因补字段被重写
+    expect(fs.readFileSync(path.join(root, "index.json"), "utf8")).toBe(JSON.stringify(indexRows));
+  });
+
   it("旧格式索引仍回读会话文件迁移补全 mode/pinned/workspace", async () => {
     const root = path.join(electronMock.userDataDir, "cyrene-chats");
     const sessionsDir = path.join(root, "sessions");
@@ -849,9 +870,6 @@ describe("chats store", () => {
     // 旧会话无 lastOpenedAt（向后兼容缺省）
     expect(getSessionRecord(session.id)?.lastOpenedAt).toBeUndefined();
 
-    // 手动把 updatedAt 拨回过去，模拟"三天前的会话"
-    const stale = { ...before, updatedAt: Date.now() - 3 * 24 * 3600_000 } as typeof before;
-    const mod = await import("./chats-store");
     // 直接经 touch 校验两个时间戳的独立性
     const meta = touchSessionOpened(session.id);
     expect(meta).not.toBeNull();
@@ -868,9 +886,16 @@ describe("chats store", () => {
 
     const first = touchSessionOpened(session.id);
     expect(first).not.toBeNull();
-    // 立即第二次：1s 窗口内，返回 meta 但不写盘（幂等返回当前值）
-    const second = touchSessionOpened(session.id);
-    expect(second?.lastOpenedAt).toBe(first?.lastOpenedAt);
+    // !199 P2-2：断言「不写盘」本体（原只比较返回值，强度不符）——
+    // spy fs.writeFileSync 计数：第二次 touch 在 1s 窗口内不得产生任何写调用
+    const writeSpy = vi.spyOn(fs, "writeFileSync");
+    try {
+      const second = touchSessionOpened(session.id);
+      expect(second?.lastOpenedAt).toBe(first?.lastOpenedAt);
+      expect(writeSpy).not.toHaveBeenCalled();
+    } finally {
+      writeSpy.mockRestore();
+    }
   });
 
   it("touchSessionOpened 未知会话返回 null", async () => {

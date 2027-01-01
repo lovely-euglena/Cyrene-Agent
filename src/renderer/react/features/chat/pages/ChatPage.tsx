@@ -782,8 +782,16 @@ export function ChatPage({ onOpenSettings, scheduledTasksNavigation = 0 }: { onO
     const session = await store.get(sessionId);
     if (!session || generation !== sessionSelectionGeneration.current) return;
     setActiveSession(session);
-    // #194：打开即算「最后使用」——fire-and-forget 刷新 lastOpenedAt，侧栏据此重排
-    void store.touchOpened?.(sessionId)?.catch?.(() => { /* 只影响排序，失败不打扰 */ });
+    // #194：打开即算「最后使用」——刷新 lastOpenedAt。
+    // !199 P0-2 修复：主进程 CHATS_TOUCH_OPENED 的 broadcastChanged 跳过发起方，
+    // 而 ConversationSidebar 只在发起方（聊天窗）——广播永远到不了侧栏。
+    // 改为拿返回 meta 本地直接更新侧栏状态（「打开就算」排序立即生效），失败静默。
+    void store.touchOpened?.(sessionId)?.then?.((raw) => {
+      const meta = raw as { id?: string; lastOpenedAt?: number } | null;
+      if (!meta?.id || typeof meta.lastOpenedAt !== "number") return;
+      setSidebarSessions((current) => current.map((item) =>
+        item.id === meta.id ? { ...item, lastOpenedAt: meta.lastOpenedAt } : item));
+    })?.catch?.(() => { /* 只影响排序，失败不打扰 */ });
     // 环形图快照初始化：session 级（压缩后写入）与消息级（最近 run 留下）取最新；
     // 分母统一换成主进程实时解析的窗口容量，避免展示陈旧值。
     setSessionContextUsageBySession((current) => {
