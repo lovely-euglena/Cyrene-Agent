@@ -20,6 +20,7 @@ import type {
 } from "../vendors/types";
 import type { HarnessConfig } from "./types";
 import { AGENT_COMPACTION_PROMPT } from "./compaction";
+import { stripImagesForSummary } from "./tool-image-content";
 import { isExplicitStreamUnsupported } from "../vendors/stream-support";
 import { AgentRuntimeError } from "../agent-runtime-error";
 import { classifyModelFailure } from "../vendors/model-error-classifier";
@@ -221,7 +222,7 @@ export async function summarizeHistory(
     model: vendorConfig.model,
     messages: [
       { role: "system", content: systemPrompt },
-      ...history,
+      ...stripImagesForSummary(history),
       { role: "user", content: AGENT_COMPACTION_PROMPT },
     ],
     tools: normalizeToolSpecsForCache(tools),

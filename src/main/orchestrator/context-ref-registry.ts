@@ -6,24 +6,50 @@ interface ContextRefEntry<T = unknown> {
   domain: string;
   kind: string;
   expiresAt: number;
+  runId?: string;
+  bytes: number;
   value: T;
 }
 
 interface ContextRefRegistryOptions {
   now?: () => number;
   maxRefsPerConversation?: number;
+  /** 每会话引用值的总字节上限（默认 64MB，避免大图 base64 无限堆积）。 */
+  maxBytesPerConversation?: number;
+  /** 全进程引用值的总字节上限（默认 128MB）。 */
+  maxBytesTotal?: number;
   createId?: () => string;
+}
+
+const DEFAULT_MAX_BYTES_PER_CONVERSATION = 64 * 1024 * 1024;
+const DEFAULT_MAX_BYTES_TOTAL = 128 * 1024 * 1024;
+
+function valueBytes(value: unknown): number {
+  try {
+    const encoded = JSON.stringify(value);
+    return encoded === undefined ? 0 : Buffer.byteLength(encoded, "utf8");
+  } catch {
+    return Buffer.byteLength(String(value ?? ""), "utf8");
+  }
 }
 
 export class ContextRefRegistry {
   private readonly entries = new Map<string, ContextRefEntry>();
   private readonly now: () => number;
   private readonly maxRefs: number;
+  private readonly maxBytesPerConversation: number;
+  private readonly maxBytesTotal: number;
   private readonly createId: () => string;
+  private totalBytes = 0;
 
   constructor(options: ContextRefRegistryOptions = {}) {
     this.now = options.now ?? Date.now;
     this.maxRefs = Math.max(1, options.maxRefsPerConversation ?? 600);
+    this.maxBytesPerConversation = Math.max(
+      1,
+      options.maxBytesPerConversation ?? DEFAULT_MAX_BYTES_PER_CONVERSATION,
+    );
+    this.maxBytesTotal = Math.max(1, options.maxBytesTotal ?? DEFAULT_MAX_BYTES_TOTAL);
     this.createId = options.createId ?? (() => `ctx_${randomUUID()}`);
   }
 
@@ -32,26 +58,53 @@ export class ContextRefRegistry {
     domain: string;
     kind: string;
     expiresAt: number;
+    runId?: string;
     value: T;
   }): string {
-    this.evictExpired(input.conversationId);
-    const existing = [...this.entries.values()]
-      .filter((entry) => entry.conversationId === input.conversationId);
-    while (existing.length >= this.maxRefs) {
-      const oldest = existing.shift();
-      if (oldest) this.entries.delete(oldest.contextRef);
+    // 全局过期清扫：不能只扫当前会话，否则其他会话的过期大图会长期驻留。
+    this.sweepExpired();
+    const bytes = valueBytes(input.value);
+    if (bytes > this.maxBytesPerConversation || bytes > this.maxBytesTotal) {
+      throw new Error("E_CONTEXT_REF_TOO_LARGE");
+    }
+
+    // 先保证单会话计数/字节不超限（只淘汰本会话最旧条目）。
+    let conversationRefs = 0;
+    let conversationBytes = 0;
+    for (const entry of this.entries.values()) {
+      if (entry.conversationId !== input.conversationId) continue;
+      conversationRefs += 1;
+      conversationBytes += entry.bytes;
+    }
+    for (const [contextRef, entry] of [...this.entries]) {
+      if (conversationRefs < this.maxRefs && conversationBytes + bytes <= this.maxBytesPerConversation) break;
+      if (entry.conversationId !== input.conversationId) continue;
+      conversationRefs -= 1;
+      conversationBytes -= entry.bytes;
+      this.deleteEntry(contextRef);
+    }
+    // 再保证全进程字节上限（Map 插入顺序即最旧优先，可跨会话淘汰）。
+    if (this.totalBytes + bytes > this.maxBytesTotal) {
+      for (const [contextRef, entry] of [...this.entries]) {
+        if (this.totalBytes + bytes <= this.maxBytesTotal) break;
+        this.deleteEntry(contextRef);
+      }
     }
 
     let contextRef: string;
     do contextRef = this.createId(); while (this.entries.has(contextRef));
-    this.entries.set(contextRef, {
+    const entry: ContextRefEntry = {
       contextRef,
       conversationId: input.conversationId,
       domain: input.domain,
       kind: input.kind,
       expiresAt: input.expiresAt,
+      ...(input.runId ? { runId: input.runId } : {}),
+      bytes,
       value: structuredClone(input.value),
-    });
+    };
+    this.entries.set(contextRef, entry);
+    this.totalBytes += bytes;
     return contextRef;
   }
 
@@ -62,31 +115,47 @@ export class ContextRefRegistry {
       throw new Error("E_CONTEXT_REF_CONVERSATION_MISMATCH");
     }
     if (this.now() >= entry.expiresAt) {
-      this.entries.delete(contextRef);
+      this.deleteEntry(contextRef);
       throw new Error("E_CONTEXT_REF_EXPIRED");
     }
     if (expectedKind && entry.kind !== expectedKind) {
       throw new Error("E_CONTEXT_REF_KIND_MISMATCH");
     }
-    return structuredClone(entry.value) as T;
+    const value = structuredClone(entry.value) as T;
+    // 引用是一次性投递：成功后立即删除，避免同进程长期持有大图 base64。
+    this.deleteEntry(contextRef);
+    return value;
   }
 
   clear(conversationId?: string): void {
     if (conversationId === undefined) {
       this.entries.clear();
+      this.totalBytes = 0;
       return;
     }
-    for (const [contextRef, entry] of this.entries) {
-      if (entry.conversationId === conversationId) this.entries.delete(contextRef);
+    for (const [contextRef, entry] of [...this.entries]) {
+      if (entry.conversationId === conversationId) this.deleteEntry(contextRef);
     }
   }
 
-  private evictExpired(conversationId: string): void {
-    const now = this.now();
-    for (const [contextRef, entry] of this.entries) {
-      if (entry.conversationId === conversationId && now >= entry.expiresAt) {
-        this.entries.delete(contextRef);
-      }
+  /** 只清理某个 run 签发的引用（子代理与父 run 共用 conversationId 时避免误清）。 */
+  clearRun(runId: string): void {
+    for (const [contextRef, entry] of [...this.entries]) {
+      if (entry.runId === runId) this.deleteEntry(contextRef);
     }
+  }
+
+  sweepExpired(): void {
+    const now = this.now();
+    for (const [contextRef, entry] of [...this.entries]) {
+      if (now >= entry.expiresAt) this.deleteEntry(contextRef);
+    }
+  }
+
+  private deleteEntry(contextRef: string): void {
+    const entry = this.entries.get(contextRef);
+    if (!entry) return;
+    this.entries.delete(contextRef);
+    this.totalBytes = Math.max(0, this.totalBytes - entry.bytes);
   }
 }

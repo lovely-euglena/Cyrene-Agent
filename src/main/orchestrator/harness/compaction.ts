@@ -11,6 +11,7 @@
 
 import type { ChatMessage } from "../vendors/types";
 import { estimateTokens, estimateMessageTokens } from "../context-manager";
+import { stripImagesForSummary } from "./tool-image-content";
 
 // ── Token 预算计算 ────────────────────────────────────────
 
@@ -214,7 +215,8 @@ export async function compressForAgentLoop(
   const toKeep = messages.slice(cutIndex);
 
   try {
-    const summary = await summarize(toCompress);
+    // 摘要输入只保留图片占位文本，不把 tool 图片 base64 塞进摘要模型请求。
+    const summary = await summarize(stripImagesForSummary(toCompress));
     if (!summary.trim()) return messages;
     const summaryMessage = buildCompactionCheckpoint(summary);
     if (estimateMessageTokens([summaryMessage]) >= estimateMessageTokens(toCompress)) {

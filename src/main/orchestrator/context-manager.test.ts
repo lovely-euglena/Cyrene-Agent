@@ -55,3 +55,18 @@ describe("estimateMessageTokens — 消息级计量复用同一口径", () => {
     expect(tokens).toBe(DEFAULT_IMAGE_TOKEN_ESTIMATE + 4);
   });
 });
+
+describe("摘要文本投影", () => {
+  it("图片块只输出占位，不把 base64 塞进摘要 prompt", async () => {
+    const { contentForSummary, stripImagesForSummary } = await import("./harness/tool-image-content");
+    const base64 = "QUJDREVG".repeat(1_000);
+    const content = [
+      { type: "text" as const, text: "看图结果" },
+      { type: "image_url" as const, image_url: { url: `data:image/png;base64,${base64}` } },
+    ];
+    expect(contentForSummary(content)).toBe("看图结果\n[图片内容已省略]");
+    const messages = stripImagesForSummary([{ role: "tool", toolCallId: "t1", content }]);
+    expect(JSON.stringify(messages)).not.toContain(base64);
+    expect(messages[0]!.content).toBe("看图结果\n[图片内容已省略]");
+  });
+});

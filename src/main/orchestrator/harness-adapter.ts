@@ -28,6 +28,7 @@ export { sendHarnessEventAsAgui, sendTaskLifecycleAsAgui } from "./harness/adapt
 import { completePlanRun } from "./harness/adapter/plan-lifecycle";
 import { prepareHarnessRun } from "./harness/adapter/run-preparation";
 import { prepareToolRuntime } from "./harness/adapter/tool-runtime";
+import { contextRefRegistry } from "./tools/registry/tool-context";
 import { getTimeoutSettings } from "../timeout-manager";
 import { resolveModelRequestTimeoutMs } from "./config/model-timeout";
 import { getBrowserPanelController } from "../browser/browser-panel-runtime";
@@ -113,7 +114,13 @@ export async function runHarnessWithAdapter(
 
   // ── 运行 Harness ──
   // 这是唯一的真实执行边界。事件回调只负责同步转发，业务状态仍由各自的所有者维护。
-  const result = await runCyreneHarness(harnessInput);
+  let result: Awaited<ReturnType<typeof runCyreneHarness>>;
+  try {
+    result = await runCyreneHarness(harnessInput);
+  } finally {
+    // 根 run 结束（成功/失败/取消）后清掉本会话残留的临时图片引用；子任务 run 走 clearRun。
+    contextRefRegistry.clear(toolContext.conversationId);
+  }
 
   // ── 转换结果 ──
   const completionReason = mapTerminateReason(result.terminateReason);

@@ -407,34 +407,36 @@ async function commitToolResult(
  * 这里解析出 ref 并取回图片数据，把 tool 消息升级为 text + image_url 内容块。
  * resolve 失败（过期/找不到）时降级为纯文本，图片信息丢失显式告知模型。
  */
-const DIRECT_IMAGE_REF_PATTERN = /\[图片直发:(ctx_[A-Za-z0-9-]+)\]/;
+const DIRECT_IMAGE_REF_PATTERN = /\[图片直发:(ctx_[A-Za-z0-9-]+)\]/g;
 
-function buildDirectImageBlocks(
-  observation: { outcome: string; reason?: string; output?: string; message?: string; preview?: string },
+function extractDirectImages(
+  raw: string,
   conversationId: string,
-): { text: string; image: { url: string } | null } {
-  const raw = observation.output ?? observation.message ?? observation.preview ?? observation.reason ?? "";
-  const match = DIRECT_IMAGE_REF_PATTERN.exec(raw);
-  if (!match) return { text: raw, image: null };
-  const ref = match[1];
-  let resolved: { dataUrl?: string; url?: string } | null = null;
-  try {
-    resolved = contextRefRegistry.resolve<{ dataUrl?: string; url?: string }>(ref, conversationId, "image");
-  } catch {
-    resolved = null;
+): { text: string; images: string[] } {
+  let text = "";
+  let lastIndex = 0;
+  const images: string[] = [];
+  for (const match of raw.matchAll(DIRECT_IMAGE_REF_PATTERN)) {
+    const index = match.index ?? 0;
+    text += raw.slice(lastIndex, index);
+    const ref = match[1]!;
+    let resolved: { dataUrl?: string; url?: string } | null = null;
+    try {
+      resolved = contextRefRegistry.resolve<{ dataUrl?: string; url?: string }>(ref, conversationId, "image");
+    } catch {
+      resolved = null;
+    }
+    const imageUrl = resolved?.dataUrl?.startsWith("data:image/")
+      ? resolved.dataUrl
+      : resolved?.url && /^https?:\/\//i.test(resolved.url)
+        ? resolved.url
+        : null;
+    if (imageUrl) images.push(imageUrl);
+    else text += "[图片直发失效：图片数据已过期，请重新调用工具获取]";
+    lastIndex = index + match[0].length;
   }
-  const image = resolved?.dataUrl?.startsWith("data:")
-    ? { url: resolved.dataUrl }
-    : resolved?.url && /^https?:\/\//.test(resolved.url)
-      ? { url: resolved.url }
-      : null;
-  if (!image) {
-    return {
-      text: raw.replace(DIRECT_IMAGE_REF_PATTERN, "[图片直发失效：图片数据已过期，请重新调用工具获取]"),
-      image: null,
-    };
-  }
-  return { text: raw, image };
+  text += raw.slice(lastIndex);
+  return { text, images };
 }
 
 /**
@@ -443,7 +445,7 @@ function buildDirectImageBlocks(
  * 长工具输出则必须只写入剪枝后的 preview，不能绕过截断再次注入模型上下文。
  * 图片直发标记解析后 content 升级为 text+image_url 块数组（协议适配在 vendors 层）。
  */
-function toolResultMessage(
+export function toolResultMessage(
   call: ToolCall,
   observation: ToolObservation | { outcome: string; reason: string },
   conversationId?: string,
@@ -455,15 +457,16 @@ function toolResultMessage(
   delete modelObservation.rawResult;
   delete modelObservation.toolOutputRef;
   if (conversationId && typeof modelObservation.output === "string" && modelObservation.output.includes("[图片直发:")) {
-    const { text, image } = buildDirectImageBlocks(modelObservation as { outcome: string; output?: string }, conversationId);
-    if (image) {
+    const { text, images } = extractDirectImages(modelObservation.output, conversationId);
+    modelObservation.output = text;
+    if (images.length > 0) {
+      // 保留完整 modelObservation（outcome/reason 等字段），再附图片块；标记已从正文移除。
       const content: ChatMessage["content"] = [
-        { type: "text", text: text },
-        { type: "image_url", image_url: { url: image.url } },
+        { type: "text", text: JSON.stringify(modelObservation) },
+        ...images.map((url) => ({ type: "image_url" as const, image_url: { url } })),
       ];
       return { role: "tool", toolCallId: call.id, name: call.name, content };
     }
-    modelObservation.output = text;
   }
   return {
     role: "tool",

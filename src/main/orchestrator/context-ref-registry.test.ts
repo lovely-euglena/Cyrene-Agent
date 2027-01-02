@@ -16,8 +16,8 @@ describe("ContextRefRegistry", () => {
 
     expect(ref).toMatch(/^ctx_/);
     expect(ref).not.toContain("255667");
-    expect(refs.resolve(ref, "c1")).toEqual(payload);
     expect(() => refs.resolve(ref, "c2")).toThrow(/conversation/i);
+    expect(refs.resolve(ref, "c1")).toEqual(payload);
   });
 
   it("rejects expired and invented refs", () => {
@@ -83,5 +83,109 @@ describe("ContextRefRegistry", () => {
     // 不传 expectedKind 时两种都能 resolve
     expect(refs.resolve(candidateRef, "c1")).toEqual(payload);
     expect(refs.resolve(setRef, "c1")).toEqual({ setId: "s1" });
+  });
+
+  it("resolve 成功即消费引用，避免大图 base64 长期驻留", () => {
+    const refs = new ContextRefRegistry({ now: () => 100 });
+    const ref = refs.issue({
+      conversationId: "c1",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      runId: "run-1",
+      value: { dataUrl: "data:image/png;base64,QUJD" },
+    });
+    expect(refs.resolve(ref, "c1", "image")).toEqual({ dataUrl: "data:image/png;base64,QUJD" });
+    expect(() => refs.resolve(ref, "c1", "image")).toThrow("E_CONTEXT_REF_NOT_FOUND");
+  });
+
+  it("新增引用时全局清扫其他会话的过期条目", () => {
+    let now = 100;
+    const refs = new ContextRefRegistry({ now: () => now });
+    const stale = refs.issue({
+      conversationId: "c-old",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 110,
+      value: { dataUrl: "data:image/png;base64,AAAA" },
+    });
+    now = 200;
+    refs.issue({
+      conversationId: "c-new",
+      domain: "music",
+      kind: "candidate",
+      expiresAt: 300,
+      value: payload,
+    });
+    expect(() => refs.resolve(stale, "c-old")).toThrow("E_CONTEXT_REF_NOT_FOUND");
+  });
+
+  it("字节上限：单会话淘汰最旧条目，不误伤其他会话；超限值拒绝", () => {
+    const refs = new ContextRefRegistry({
+      now: () => 100,
+      maxBytesPerConversation: 30,
+      maxBytesTotal: 100,
+    });
+    const other = refs.issue({
+      conversationId: "c2",
+      domain: "music",
+      kind: "candidate",
+      expiresAt: 200,
+      value: "other",
+    });
+    const first = refs.issue({
+      conversationId: "c1",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      value: "aaaaaaaaaa",
+    });
+    refs.issue({
+      conversationId: "c1",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      value: "bbbbbbbbbb",
+    });
+    expect(refs.resolve(other, "c2")).toBe("other");
+    // first 是旧条目：其值 JSON 为 12 字节，second 12 字节总和 24 未超 30，但再加一条会淘汰最旧
+    refs.issue({
+      conversationId: "c1",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      value: "cccccccccc",
+    });
+    expect(() => refs.resolve(first, "c1")).toThrow("E_CONTEXT_REF_NOT_FOUND");
+    expect(() => refs.issue({
+      conversationId: "c1",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      value: "x".repeat(100),
+    })).toThrow("E_CONTEXT_REF_TOO_LARGE");
+  });
+
+  it("clearRun 只清理指定 run 的引用，父子 run 共用会话时互不误伤", () => {
+    const refs = new ContextRefRegistry({ now: () => 100 });
+    const child = refs.issue({
+      conversationId: "c1",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      runId: "child-run",
+      value: "child",
+    });
+    const parent = refs.issue({
+      conversationId: "c1",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      runId: "parent-run",
+      value: "parent",
+    });
+    refs.clearRun("child-run");
+    expect(() => refs.resolve(child, "c1")).toThrow("E_CONTEXT_REF_NOT_FOUND");
+    expect(refs.resolve(parent, "c1")).toBe("parent");
   });
 });

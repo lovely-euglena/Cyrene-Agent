@@ -171,4 +171,39 @@ describe("TranscriptSink", () => {
 
     expect(await outcomes(store)).toEqual({ doneCall: "success" });
   });
+
+  it("tool 结果里的 data URL 图片不落原始 base64，替换为文本占位", async () => {
+    const store = makeStore();
+    const sink = createTranscriptSink({ store, conversationId: "c1", runId: "run-1" });
+    const assistant = await sink.appendAssistant({
+      message: {
+        role: "assistant",
+        content: "看图",
+        toolCalls: [{ id: "imgCall", name: "read_image", arguments: "{}" }],
+      },
+      roundId: "round-0",
+    });
+    const original = {
+      role: "tool" as const,
+      toolCallId: "imgCall",
+      name: "read_image",
+      content: [
+        { type: "text" as const, text: "{\"outcome\":\"success\"}" },
+        { type: "image_url" as const, image_url: { url: "data:image/png;base64,QUJDREVG" } },
+      ],
+    };
+    await sink.appendToolResult({
+      assistantEntryId: assistant,
+      message: original,
+      outcome: "success",
+      roundId: "round-0",
+    });
+
+    const snapshot = await store.read("c1");
+    const entry = snapshot.entries.find((item) => item.kind === "tool_result" && item.payload.toolCallId === "imgCall");
+    const persisted = JSON.stringify(entry);
+    expect(persisted).not.toContain("QUJDREVG");
+    expect(persisted).toContain("持久化记录不保存 base64");
+    expect(Array.isArray(original.content)).toBe(true);
+  });
 });

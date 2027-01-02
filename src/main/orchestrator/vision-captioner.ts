@@ -52,7 +52,9 @@ export async function captionImage(
   image: VisionImage,
   userQuery: string,
   config: VisionConfig,
+  signal?: AbortSignal,
 ): Promise<string> {
+  if (signal?.aborted) return "[错误·取消] 已取消";
   const instruction = buildInstruction(userQuery);
   // base64 本地数据拼 data URL；公网 URL 原样直传，厂商服务器自行拉图
   const imageUrl = "url" in image ? image.url : "data:" + image.mime + ";base64," + image.base64;
@@ -87,6 +89,8 @@ export async function captionImage(
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), VISION_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener("abort", onExternalAbort, { once: true });
   try {
     const resp = await fetch(url, {
       method: "POST",
@@ -116,6 +120,10 @@ export async function captionImage(
     console.log("[Vision] 完成，耗时=" + (Date.now() - startMs) + "ms，返回长度=" + text.length);
     return text;
   } catch (err) {
+    if (signal?.aborted) {
+      console.log("[Vision] 请求已取消");
+      return "[错误·取消] 已取消";
+    }
     if (err instanceof Error && err.name === "AbortError") {
       console.error("[Vision] 请求超时");
       return "[错误·运行时] 视觉模型请求超时";
@@ -125,6 +133,7 @@ export async function captionImage(
     return "[错误·运行时] 视觉模型请求异常：" + msg;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onExternalAbort);
   }
 }
 

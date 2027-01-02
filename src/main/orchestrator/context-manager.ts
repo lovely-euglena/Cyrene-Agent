@@ -1,6 +1,7 @@
 import type { ChatVendorAdapter, ChatMessage, ChatRequest, OpenAIContentBlock } from "./vendors/types";
 import type { AgentLoopSettings } from "./cyrene-agent";
 import { recordRequest, recordUsage } from "../token-usage-store";
+import { contentForSummary } from "./harness/tool-image-content";
 
 const COMPRESSION_PROMPT = `你正在帮"昔涟"整理对话记忆。请把下面这段较早的对话历史总结成一段简洁的摘要，供后续回复参考。
 
@@ -64,7 +65,7 @@ function formatConversation(messages: ChatMessage[]): string {
   return messages
     .map((m) => {
       const prefix = m.role === "user" ? "用户" : m.role === "assistant" ? "昔涟" : m.role;
-      const text = typeof m.content === "string" ? m.content : JSON.stringify(m.content);
+      const text = contentForSummary(m.content);
       return `--- ${prefix} ---\n${text}`;
     })
     .join("\n\n");

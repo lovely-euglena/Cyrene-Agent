@@ -16,6 +16,7 @@ import type { ConversationTranscriptStore } from "./conversation-transcript-stor
 import type { HarnessRunSession } from "./harness/run-store";
 import type { SideEffectKind, TodoItem, ToolCallOutcome } from "./harness/types";
 import type { ChatMessage } from "./vendors/types";
+import { sanitizeMessageForPersistence } from "./harness/tool-image-content";
 
 /** 轨迹写入失败：failedKind 标记断裂的协议点，cause 保留原始错误。 */
 export class TranscriptWriteError extends Error {
@@ -122,6 +123,7 @@ export function createTranscriptSink(input: {
 
     async appendToolResult({ assistantEntryId, message, outcome, fullRef, roundId }) {
       const toolCallId = message.toolCallId ?? `unknown-${runId}-${assistantEntryId}`;
+      const persistedMessage = sanitizeMessageForPersistence(message);
       await store.append(conversationId, {
         kind: "tool_result",
         id: `${runId}:tool:${toolCallId}`,
@@ -132,7 +134,7 @@ export function createTranscriptSink(input: {
           assistantEntryId,
           toolCallId,
           outcome,
-          message,
+          message: persistedMessage,
           ...(fullRef ? { fullRef } : {}),
         },
       });

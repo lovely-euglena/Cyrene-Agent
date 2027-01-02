@@ -84,4 +84,36 @@ describe("Harness context compaction v2", () => {
 
     expect(result).toBe(messages);
   });
+
+  it("压缩摘要输入剥离 data URL 图片 base64，只保留文本占位且不改原消息", async () => {
+    const base64 = "QUJD".repeat(10_000);
+    const messages: ChatMessage[] = [
+      message("user", "历史".repeat(200)),
+      {
+        role: "tool",
+        toolCallId: "call-img",
+        name: "read_image",
+        content: [
+          { type: "text", text: "{\"outcome\":\"success\"}" },
+          { type: "image_url", image_url: { url: `data:image/png;base64,${base64}` } },
+        ],
+      },
+      message("user", "最近消息".repeat(20)),
+    ];
+    let summarizedInput: ChatMessage[] | undefined;
+    const result = await compressForAgentLoop({
+      messages,
+      retainTokens: 1,
+      summarize: async (history) => {
+        summarizedInput = history;
+        return "摘要";
+      },
+    });
+
+    expect(summarizedInput).toBeDefined();
+    expect(JSON.stringify(summarizedInput)).not.toContain(base64);
+    expect(JSON.stringify(summarizedInput)).toContain("[图片内容已省略]");
+    expect(Array.isArray(messages[1]!.content)).toBe(true);
+    expect(result[0]!.content).toContain("摘要");
+  });
 });

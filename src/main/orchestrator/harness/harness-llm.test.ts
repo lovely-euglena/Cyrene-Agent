@@ -185,4 +185,32 @@ describe("summarizeHistory retries", () => {
     })).rejects.toThrow("HTTP 429");
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
   });
+
+  it("摘要请求体不包含工具图片 base64，只保留占位文本", async () => {
+    globalThis.fetch = vi.fn(async () => new Response('{"text":"summary"}', {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })) as unknown as typeof fetch;
+    const history: ChatMessage[] = [
+      { role: "user", content: "看图" },
+      {
+        role: "tool",
+        toolCallId: "tc1",
+        name: "read_image",
+        content: [
+          { type: "text", text: "{\"outcome\":\"success\"}" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,QUJDREVG" } },
+        ],
+      },
+    ];
+
+    await expect(summarizeHistory(vendorConfig, "system", history, [], undefined, {
+      maxRetries: 0,
+      idleTimeoutMs: harnessConfig.modelRequestIdleTimeoutMs,
+    })).resolves.toBe("summary");
+
+    const init = (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as { body: string };
+    expect(init.body).not.toContain("QUJDREVG");
+    expect(init.body).toContain("[图片内容已省略]");
+  });
 });
