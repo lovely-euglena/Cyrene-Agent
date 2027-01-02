@@ -50,6 +50,12 @@ export function applyGeneralSettings(
     if (settings.petVisible) deps.windowManager?.showPetWindow();
     else deps.windowManager?.hidePetWindow();
   }
+  // IKM0TM：托盘「临时隐藏/显示桌宠」项显隐——启动时完整同步，保存时变化才推
+  // （分离托盘发帧给 TrayHost，旧版 TrayHost 静默忽略；内置托盘重建右键菜单）。
+  if (!before || before.petTrayTempToggle !== settings.petTrayTempToggle) {
+    const tray = deps.tray;
+    if (tray && "setPetTempToggleEnabled" in tray) tray.setPetTempToggleEnabled?.(settings.petTrayTempToggle);
+  }
   const wasDisclaimerAccepted = !before
     || before.disclaimerAcceptedVersion === undefined
     || before.disclaimerAcceptedVersion === CURRENT_DISCLAIMER_VERSION;
@@ -152,6 +158,22 @@ export function handleGeneralSettingsChanged(
   deps: GeneralSettingsLifecycleDependencies,
 ): void {
   applyGeneralSettings(after, deps, before);
+  // IKM0TM：桌宠显隐/开关可能由托盘或其它窗口改变，广播给已打开的设置页刷新开关显示。
+  if (
+    before.petVisible !== after.petVisible
+    || before.petVisibilityPersist !== after.petVisibilityPersist
+    || before.petTrayTempToggle !== after.petTrayTempToggle
+    || before.petAlwaysOnTop !== after.petAlwaysOnTop
+    || before.petZoom !== after.petZoom
+  ) {
+    deps.windowManager?.broadcast(IPC.SETTINGS_GENERAL_CHANGED, {
+      petVisible: after.petVisible,
+      petVisibilityPersist: after.petVisibilityPersist,
+      petTrayTempToggle: after.petTrayTempToggle,
+      petAlwaysOnTop: after.petAlwaysOnTop,
+      petZoom: after.petZoom,
+    });
+  }
   syncBuiltInToolToggles(after);
   if (before.language !== after.language || before.asrLanguage !== after.asrLanguage) {
     updateLocaleContext({

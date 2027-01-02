@@ -4,6 +4,9 @@ const mocks = vi.hoisted(() => ({
   app: { once: vi.fn() },
   createdWindows: [] as Array<ReturnType<typeof createFakeWindow>>,
   createPetWindow: vi.fn(),
+  // IKM0TM：settings-facade mock——控制 petVisibilityPersist/petVisible 验证回写门控
+  loadGeneralSettings: vi.fn(() => ({ petVisibilityPersist: true, petVisible: true })),
+  saveGeneralSettings: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
@@ -27,6 +30,10 @@ vi.mock("./create-music-player-window", () => ({ createMusicPlayerWindow: vi.fn(
 vi.mock("./broadcast", () => ({ broadcastToAllWindows: vi.fn() }));
 vi.mock("../pet-window-movement", () => ({ PetWindowMoveController: class { dispose() {} finishDragging() {} moveRelative() {} queueAbsolute() {} } }));
 vi.mock("../../shared/disclaimer", () => ({ CURRENT_DISCLAIMER_VERSION: "current" }));
+vi.mock("../settings/settings-facade", () => ({
+  loadGeneralSettings: mocks.loadGeneralSettings,
+  saveGeneralSettings: mocks.saveGeneralSettings,
+}));
 
 function createFakeWindow() {
   const listeners = new Map<string, Array<(...args: any[]) => void>>();
@@ -49,6 +56,7 @@ function createFakeWindow() {
     destroy: vi.fn(() => { destroyed = true; for (const listener of [...(listeners.get("closed") ?? [])]) listener(); }),
     isDestroyed: vi.fn(() => destroyed),
     isVisible: vi.fn(() => visible),
+    setVisible: vi.fn((value: boolean) => { visible = value; }),
     setAlwaysOnTop: vi.fn(),
     setIgnoreMouseEvents: vi.fn(),
     getPosition: vi.fn(() => [0, 0]),
@@ -201,5 +209,92 @@ describe("window-manager · 桌宠拖动模式状态", () => {
     const manager = makeManager();
     expect(manager.setPetDragMode(true)).toBe(false);
     expect(manager.getPetDragMode()).toBe(false);
+  });
+});
+
+describe("window-manager · 桌宠显隐持久化门控（IKM0TM）", () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    mocks.createdWindows = [];
+    mocks.createPetWindow.mockImplementation(() => {
+      const window = createFakeWindow();
+      mocks.createdWindows.push(window);
+      return window;
+    });
+    mocks.loadGeneralSettings.mockImplementation(() => ({
+      petVisibilityPersist: true,
+      petVisible: true,
+    }));
+  });
+
+  function makeManager() {
+    return createWindowManager({
+      getCurrentAppIconPath: () => "icon",
+      isDev: false,
+      loadPetWindowSettingsSlice: () => ({ disclaimerAcceptedVersion: "current" }),
+      persistPetWindowPosition: vi.fn(),
+    });
+  }
+
+  it("持久化=开：togglePetWindow 关闭桌宠 → 回写 petVisible=false", () => {
+    const manager = makeManager();
+    manager.createPetWindow();
+    manager.togglePetWindow(); // 首次：不可见 → show（与 petVisible=true 无 diff，不落盘）
+    manager.togglePetWindow(); // 第二次：可见 → hide（与 petVisible=true 有 diff → 回写 false）
+    expect(mocks.saveGeneralSettings).toHaveBeenCalledTimes(1);
+    expect(mocks.saveGeneralSettings).toHaveBeenCalledWith({ petVisible: false });
+  });
+
+  it("持久化=关：togglePetWindow 走有差异路径也不回写（门控真实生效）", () => {
+    // 审查修复（P0-2）：原用例窗口初始不可见，toggle 走 show——与 petVisible=true
+    // 无 diff，即使删掉门控也不会 save，断言落空。改为先置可见再 toggle（hide 路径，
+    // true→false 有 diff），此时不回写才能证明门控存在。
+    mocks.loadGeneralSettings.mockImplementation(() => ({
+      petVisibilityPersist: false,
+      petVisible: true,
+    }));
+    const manager = makeManager();
+    manager.createPetWindow();
+    const win = mocks.createdWindows[0];
+    win.setVisible(true);
+    manager.togglePetWindow(); // 可见 → hide（有 diff，但门控关 → 不回写）
+    expect(win.isVisible()).toBe(false);
+    expect(mocks.saveGeneralSettings).not.toHaveBeenCalled();
+  });
+
+  it("临时路径 togglePetWindowTemp：有差异也不回写", () => {
+    // 同上：置可见走 hide 路径，persist=true 且有 diff 仍不回写才证明临时路径隔离
+    mocks.loadGeneralSettings.mockImplementation(() => ({
+      petVisibilityPersist: true,
+      petVisible: true,
+    }));
+    const manager = makeManager();
+    manager.createPetWindow();
+    const win = mocks.createdWindows[0];
+    win.setVisible(true);
+    manager.togglePetWindowTemp(); // 可见 → 隐藏（临时，有 diff 但不回写）
+    expect(win.isVisible()).toBe(false);
+    expect(mocks.saveGeneralSettings).not.toHaveBeenCalled();
+  });
+
+  it("持久化=开：值未变化不落盘（幂等，防 lifecycle 循环）", () => {
+    // 审查修复（P0-2）：原用例 mock 静态不更新状态，二度 save 与头次无法区分，
+    // 「幂等」断言落空。改为可变状态 mock：save 回写 load 结果，二次 show 才真正
+    // 走「值相同提前返回」路径。
+    const state: { petVisibilityPersist: boolean; petVisible: boolean } = {
+      petVisibilityPersist: true,
+      petVisible: false,
+    };
+    mocks.loadGeneralSettings.mockImplementation(() => ({ ...state }));
+    mocks.saveGeneralSettings.mockImplementation((patch: Record<string, unknown>) => {
+      Object.assign(state, patch);
+    });
+    const manager = makeManager();
+    manager.createPetWindow();
+    manager.showPetWindow(); // false→true：有差异，落盘一次
+    expect(mocks.saveGeneralSettings).toHaveBeenCalledTimes(1);
+    manager.showPetWindow(); // true→true：值相同，幂等不落盘
+    expect(mocks.saveGeneralSettings).toHaveBeenCalledTimes(1);
   });
 });

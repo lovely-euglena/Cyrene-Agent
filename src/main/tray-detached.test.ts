@@ -14,7 +14,8 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 import * as fs from "node:fs";
-import { buildConnectFrames, dispatchLine, isDetachedTrayPipeAvailable, showTrayBalloon } from "./tray-detached";
+import { buildConnectFrames, connectDetachedTray, dispatchLine, isDetachedTrayPipeAvailable, showTrayBalloon } from "./tray-detached";
+import { __resetTrayPipeLinkForTests, __setTrayPipeLinkForTests, type TrayPipeLink } from "./tray-pipe";
 
 const readdirMock = fs.readdirSync as unknown as ReturnType<typeof vi.fn>;
 const originalPlatform = process.platform;
@@ -81,6 +82,7 @@ describe("dispatchLine（托盘命令路由）", () => {
     return {
       requestActivation: vi.fn(),
       togglePetWindow: vi.fn(),
+      togglePetWindowTemp: vi.fn(),
       setPetDragMode: vi.fn(() => true),
       quit: vi.fn(),
     };
@@ -139,6 +141,13 @@ describe("dispatchLine（托盘命令路由）", () => {
     dispatchLine(JSON.stringify({ op: "tray.ready" }), input);
     expect(input.requestActivation).toHaveBeenCalledTimes(1);
   });
+
+  it("IKM0TM：toggle-pet-temp 路由到 togglePetWindowTemp（不回写持久化路径）", () => {
+    const input = makeInput();
+    dispatchLine(JSON.stringify({ op: "cmd", action: "toggle-pet-temp" }), input);
+    expect(input.togglePetWindowTemp).toHaveBeenCalledTimes(1);
+    expect(input.togglePetWindow).not.toHaveBeenCalled();
+  });
 });
 
 describe("buildConnectFrames（连接建立握手帧）", () => {
@@ -146,6 +155,7 @@ describe("buildConnectFrames（连接建立握手帧）", () => {
     expect(buildConnectFrames({})).toEqual([
       { op: "tray.ready" },
       { op: "tray.drag-mode-state", checked: false },
+      { op: "tray.pet-temp-toggle-state", enabled: false },
     ]);
   });
 
@@ -154,5 +164,50 @@ describe("buildConnectFrames（连接建立握手帧）", () => {
       op: "tray.drag-mode-state",
       checked: true,
     });
+  });
+
+  it("IKM0TM：getPetTrayTempToggle=true → 正向同步 enabled=true", () => {
+    expect(buildConnectFrames({ getPetTrayTempToggle: () => true })).toContainEqual({
+      op: "tray.pet-temp-toggle-state",
+      enabled: true,
+    });
+  });
+});
+
+describe("connectDetachedTray（分离托盘状态帧发送）", () => {
+  beforeEach(() => {
+    stubPlatform("win32");
+    readdirMock.mockReset();
+    readdirMock.mockReturnValue(["cyrene-tray"]);
+  });
+
+  afterEach(() => {
+    __resetTrayPipeLinkForTests();
+    stubPlatform(originalPlatform);
+  });
+
+  it("IKM0TM：setPetTempToggleEnabled 发送 tray.pet-temp-toggle-state 帧", () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const fake: TrayPipeLink = {
+      isConnected: () => true,
+      connect: async () => true,
+      send: (frame) => { sent.push(frame); },
+      onLine: () => () => {},
+      onConnectionChange: () => () => {},
+      dispose: () => {},
+    };
+    __setTrayPipeLinkForTests(fake);
+    const tray = connectDetachedTray({
+      requestActivation: vi.fn(),
+      togglePetWindow: vi.fn(),
+      getPetTrayTempToggle: () => false,
+      quit: vi.fn(),
+    });
+    expect(tray).not.toBeNull();
+
+    tray?.setPetTempToggleEnabled?.(true);
+    tray?.setPetTempToggleEnabled?.(false);
+    expect(sent).toContainEqual({ op: "tray.pet-temp-toggle-state", enabled: true });
+    expect(sent).toContainEqual({ op: "tray.pet-temp-toggle-state", enabled: false });
   });
 });

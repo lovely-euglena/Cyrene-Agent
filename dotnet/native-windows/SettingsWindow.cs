@@ -556,6 +556,10 @@ public sealed partial class SettingsWindow : NativeWindow
         panel.Children.Add(BlockMark());
         panel.Children.Add(MakeSubHeader("昔涟桌宠"));
         panel.Children.Add(MakeToggleRow("桌宠显示", GetBool("petVisible", true), v => SetSetting("petVisible", v)));
+        panel.Children.Add(MakeToggleRow("记住桌宠显隐状态", GetBool("petVisibilityPersist", true),
+            v => SetSetting("petVisibilityPersist", v)));
+        panel.Children.Add(MakeToggleRow("托盘显示「临时隐藏桌宠」", GetBool("petTrayTempToggle", false),
+            v => SetSetting("petTrayTempToggle", v)));
         panel.Children.Add(MakeToggleRow("桌宠始终置顶", GetBool("petAlwaysOnTop", true),
             v => SetSetting("petAlwaysOnTop", v)));
         panel.Children.Add(MakeDoubleSliderRow("桌宠缩放", GetDouble("petZoom", 1), 0.5, 2, 0.1, "%",
@@ -884,7 +888,8 @@ public sealed partial class SettingsWindow : NativeWindow
             GetBool("disableGpuElectron"), GetString("language", "zh-CN"),
             GetString("gitCommitAuthorName"), GetString("gitCommitAuthorEmail")),
         "appearance" => string.Join("|",
-            GetBool("petVisible", true), GetBool("petAlwaysOnTop", true), GetDouble("petZoom", 1),
+            GetBool("petVisible", true), GetBool("petVisibilityPersist", true), GetBool("petTrayTempToggle"),
+            GetBool("petAlwaysOnTop", true), GetDouble("petZoom", 1),
             GetInt("windowCornerRadius", -1), GetString("uiIcon"), NodeRawJson("uiFont"),
             GetDouble("chatLineHeight", 1.75), GetBool("assistantBubbleEnabled"),
             GetDouble("chatParaSpacing", 0.5)),

@@ -269,3 +269,47 @@ describe("chat reasoning IPC", () => {
     });
   });
 });
+
+describe("chat ingest IPC contract (IKM0TM / #155)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    mocks.handlers.clear();
+  });
+
+  async function registerIngest() {
+    const { registerChatUiIpc } = await import("./chat-ui-ipc");
+    registerChatUiIpc({
+      live2dWindowLifecycle: { getDiagnostics: () => ({}) },
+      windowManager: null,
+    });
+    const handler = mocks.handlers.get(IPC.CHAT_INGEST_FILES);
+    if (!handler) throw new Error("ingestFiles handler was not registered");
+    return handler as (_event: unknown, paths: unknown) => Promise<any[]>;
+  }
+
+  it("accepts preload {path,mime} objects and plain strings; MIME fallback marks images", async () => {
+    const handler = await registerIngest();
+    const result = await handler({}, [
+      { path: "C:\\tmp\\cat.png", mime: "image/png" },
+      { path: "C:\\tmp\\clipboard.dat", mime: "image/png" },
+      { path: "C:\\tmp\\notes.md", mime: "text/markdown" },
+      { path: "C:\\tmp\\bundle.zip", mime: "application/zip" },
+      "C:\\tmp\\plain.png",
+      { path: "", mime: "image/png" },
+      null,
+    ]);
+
+    expect(result).toHaveLength(5);
+    expect(result[0]).toMatchObject({ name: "cat.png", kind: "image", status: "pending" });
+    expect(result[1]).toMatchObject({ name: "clipboard.dat", kind: "image", mime: "image/png" });
+    expect(result[2]).toMatchObject({ name: "notes.md", kind: "document" });
+    expect(result[3]).toMatchObject({ name: "bundle.zip", kind: "unsupported", status: "error" });
+    expect(result[4]).toMatchObject({ name: "plain.png", kind: "image" });
+  });
+
+  it("returns [] for non-array or all-invalid payloads", async () => {
+    const handler = await registerIngest();
+    expect(await handler({}, null)).toEqual([]);
+    expect(await handler({}, [{ path: "" }, 42])).toEqual([]);
+  });
+});

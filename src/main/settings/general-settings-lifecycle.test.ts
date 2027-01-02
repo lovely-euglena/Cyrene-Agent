@@ -77,6 +77,44 @@ describe("general settings window lifecycle", () => {
     expect(visible ? h.windowManager.showPetWindow : h.windowManager.hidePetWindow).toHaveBeenCalledOnce();
   });
 
+  it("IKM0TM：启动与变化时同步托盘临时入口显隐，未变化不重复推送", () => {
+    const h = createHarness();
+    const setPetTempToggleEnabled = vi.fn();
+    h.deps.tray = { setPetTempToggleEnabled } as never;
+
+    applyGeneralSettings({ ...h.settings, petTrayTempToggle: true }, h.deps);
+    expect(setPetTempToggleEnabled).toHaveBeenCalledWith(true);
+
+    setPetTempToggleEnabled.mockClear();
+    handleGeneralSettingsChanged(
+      { ...h.settings, petTrayTempToggle: true },
+      { ...h.settings, petTrayTempToggle: false },
+      h.deps,
+    );
+    expect(setPetTempToggleEnabled).toHaveBeenCalledWith(false);
+
+    setPetTempToggleEnabled.mockClear();
+    handleGeneralSettingsChanged(
+      { ...h.settings, petTrayTempToggle: false },
+      { ...h.settings, petTrayTempToggle: false, asrEngine: "local" },
+      h.deps,
+    );
+    expect(setPetTempToggleEnabled).not.toHaveBeenCalled();
+  });
+
+  it("IKM0TM：petVisible 等变化广播给已打开的设置页刷新", () => {
+    const h = createHarness(true);
+    handleGeneralSettingsChanged(
+      { ...h.settings, petVisible: true },
+      { ...h.settings, petVisible: false },
+      h.deps,
+    );
+    expect(h.windowManager.broadcast).toHaveBeenCalledWith(
+      "settings:general-changed",
+      expect.objectContaining({ petVisible: false }),
+    );
+  });
+
   it("applies changed window preferences without revealing a hidden pet", () => {
     const h = createHarness();
     h.windowManager.hidePetWindow();

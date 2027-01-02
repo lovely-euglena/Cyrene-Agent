@@ -209,6 +209,9 @@ export const IPC = {
   UI_WINDOW_CORNER_RADIUS_CHANGED: "ui-window-corner-radius:changed",
   SETTINGS_SET_PET_ALWAYS_ON_TOP: "settings:set-pet-always-on-top",
   SETTINGS_SET_PET_VISIBLE: "settings:set-pet-visible",
+  SETTINGS_SET_PET_VISIBILITY_PERSIST: "settings:set-pet-visibility-persist",
+  SETTINGS_SET_PET_TRAY_TEMP_TOGGLE: "settings:set-pet-tray-temp-toggle",
+  SETTINGS_GENERAL_CHANGED: "settings:general-changed",
   SETTINGS_SET_PET_ZOOM: "settings:set-pet-zoom",
   // debugging
   SETTINGS_OPEN_CHROME_GPU: "settings:open-chrome-gpu",

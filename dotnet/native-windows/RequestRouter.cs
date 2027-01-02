@@ -307,7 +307,7 @@ public static class RequestRouter
         // uiTheme / language 为读方向+前向兼容键。历史键名（autoStart/
         // trayResident/theme）已废弃。
         var allowed = new HashSet<string> {
-            "launchAtLogin", "petVisible", "petAlwaysOnTop", "petZoom", "uiIcon",
+            "launchAtLogin", "petVisible", "petVisibilityPersist", "petTrayTempToggle", "petAlwaysOnTop", "petZoom", "uiIcon",
             "uiTheme", "language", "windowCornerRadius", "toastSoundEnabled",
             "chatLineHeight", "assistantBubbleEnabled", "disableGpuElectron",
             "chatParaSpacing",

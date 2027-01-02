@@ -180,10 +180,24 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
   });
 
   ipc.handle(IPC.CHAT_INGEST_FILES, async (_event, paths: unknown) => {
-    const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === "string") : [];
+    // 审查修复（!157 P0-1 / 同 !136）：preload ingestDroppedFiles 实发 {path, mime}[]
+    // （原实现只认 string，对象全被过滤→拖放/选择文件恒空结果，#155 修复链路不可达）。
+    // string 与对象都接受，mime 透传 describePendingAttachment 兜底图片判定。
+    const list = Array.isArray(paths)
+      ? paths.flatMap((entry): Array<{ path: string; mime?: string }> => {
+        if (typeof entry === "string") return [{ path: entry }];
+        if (entry && typeof entry === "object" && typeof (entry as { path?: unknown }).path === "string") {
+          const path = (entry as { path: string }).path;
+          const rawMime = (entry as { mime?: unknown }).mime;
+          const mime = typeof rawMime === "string" && rawMime.trim() ? rawMime.trim() : undefined;
+          return path ? [{ path, mime }] : [];
+        }
+        return [];
+      })
+      : [];
     if (list.length === 0) return [];
     try {
-      return list.map((filePath) => describePendingAttachment(filePath));
+      return list.map(({ path: filePath, mime }) => describePendingAttachment(filePath, mime));
     } catch (err: any) {
       console.error("[Cyrene] ingestFiles ERROR:", err?.message || err);
       return [];

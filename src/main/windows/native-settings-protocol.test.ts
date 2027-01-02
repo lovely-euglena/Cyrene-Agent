@@ -123,6 +123,8 @@ describe("sanitizeNativeGeneralSetting", () => {
   it("放行布尔键（launchAtLogin/petVisible/petAlwaysOnTop/toastSoundEnabled）", () => {
     expect(sanitizeNativeGeneralSetting("launchAtLogin", true)).toEqual({ launchAtLogin: true });
     expect(sanitizeNativeGeneralSetting("petVisible", false)).toEqual({ petVisible: false });
+    expect(sanitizeNativeGeneralSetting("petVisibilityPersist", false)).toEqual({ petVisibilityPersist: false });
+    expect(sanitizeNativeGeneralSetting("petTrayTempToggle", true)).toEqual({ petTrayTempToggle: true });
     expect(sanitizeNativeGeneralSetting("petAlwaysOnTop", true)).toEqual({ petAlwaysOnTop: true });
     expect(sanitizeNativeGeneralSetting("toastSoundEnabled", false)).toEqual({ toastSoundEnabled: false });
   });
@@ -167,6 +169,8 @@ describe("sanitizeNativeGeneralSetting", () => {
     expect([...NATIVE_GENERAL_SETTING_KEYS]).toEqual([
       "launchAtLogin",
       "petVisible",
+      "petVisibilityPersist",
+      "petTrayTempToggle",
       "petAlwaysOnTop",
       "petZoom",
       "uiIcon",

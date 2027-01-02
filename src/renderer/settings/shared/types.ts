@@ -100,6 +100,8 @@ export interface GeneralSettings extends ChatAppearanceSettings {
   petAlwaysOnTop: boolean;
   rememberWindowState: boolean;
   petVisible: boolean;
+  petVisibilityPersist: boolean;
+  petTrayTempToggle: boolean;
   petZoom: number;
   disableGpuElectron?: boolean;
   sidebarVisible: boolean;
@@ -250,6 +252,9 @@ export interface SettingsApi {
   openChromeGpu: () => void;
   setPetAlwaysOnTop: (value: boolean) => void;
   setPetVisible: (value: boolean) => void;
+  setPetVisibilityPersist: (value: boolean) => void;
+  setPetTrayTempToggle: (value: boolean) => void;
+  onGeneralChanged?: (callback: (patch: Record<string, unknown>) => void) => (() => void) | void;
   setPetZoom: (value: number) => void;
   previewRuntimeSync: (value: "off" | "local" | "llm") => void;
   openStickerManager: () => Promise<{ ok: boolean; error?: string }>;
