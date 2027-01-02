@@ -3,6 +3,11 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import type { WebContents } from "electron";
+import {
+  buildSnapshotHitProbes,
+  isInteractiveElementDescriptor,
+  sanitizePageElementLabel,
+} from "./snapshot-target-probes";
 
 const PLAYWRIGHT_WORLD_ID = 9876;
 const PLAYWRIGHT_GLOBAL = "__cyrenePlaywrightInjected";
@@ -403,88 +408,157 @@ export async function capturePlaywrightPageSnapshot(contents: WebContents): Prom
   return { ...result, observationId } as RuntimeSnapshot;
 }
 
-/** Validate the original node kept in the same isolated world as Playwright's aria-ref map. */
 export type SnapshotTargetValidation =
-  | { ok: true; x: number; y: number }
-  | { ok: false; occludedBy?: string };
+  | { ok: true; x: number; y: number; hit: string; hitSensitive: boolean }
+  | {
+    ok: false;
+    reason?: "stale" | "disabled" | "invisible" | "occluded" | "interactive-descendant";
+    occludedBy?: string;
+    blockedByInteractiveDescendant?: boolean;
+  };
 
+/** Validate the original node kept in the same isolated world as Playwright's aria-ref map. */
 export async function validatePlaywrightSnapshotTarget(
   contents: WebContents,
-  input: { observationId: string; ref: string; description: string; x: number; y: number },
+  input: { observationId: string; ref: string; description: string },
 ): Promise<SnapshotTargetValidation> {
   const serialized = JSON.stringify(input);
-  const result = await contents.executeJavaScriptInIsolatedWorld(PLAYWRIGHT_WORLD_ID, [{
-    code: `(() => {
-      const expected = ${serialized};
-      const refs = globalThis.__cyreneBrowserRefs;
-      if (globalThis.__cyreneBrowserObservationId !== expected.observationId || !(refs instanceof Map)) return { ok: false };
-      const node = refs.get(expected.ref);
-      if (!(node instanceof Element) || !node.isConnected) return { ok: false };
-      const injected = globalThis.${PLAYWRIGHT_GLOBAL};
-      if (!injected) return { ok: false };
-      const currentLine = String(injected.ariaSnapshot(node, { mode: "ai" }) || "").split("\\n")[0]
-        .trim().replace(/^[-*]\\s*/, "").replace(/\\s*\\[ref=[^\\]]+\\]/, "");
-      if (currentLine !== expected.description) return { ok: false };
-      const rect = node.getBoundingClientRect();
-      const style = getComputedStyle(node);
-      if (node.matches(":disabled") || node.getAttribute("aria-disabled") === "true") return { ok: false };
-      if (rect.width <= 0 || rect.height <= 0 || style.visibility === "hidden" || style.display === "none" || style.pointerEvents === "none") return { ok: false };
-      // 命中判断：从命中元素沿祖先链（含 shadow host 边界）爬升到根，任一层等于目标即视为命中。
-      const isHit = (el) => {
-        for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-          if (cur === node) return true;
+  const script = `(() => {
+    const expected = ${serialized};
+    const buildProbes = ${buildSnapshotHitProbes.toString()};
+    const sanitizeLabel = ${sanitizePageElementLabel.toString()};
+    const isInteractive = ${isInteractiveElementDescriptor.toString()};
+    const refs = globalThis.__cyreneBrowserRefs;
+    if (globalThis.__cyreneBrowserObservationId !== expected.observationId || !(refs instanceof Map)) return { ok: false, reason: "stale" };
+    const node = refs.get(expected.ref);
+    if (!(node instanceof Element) || !node.isConnected) return { ok: false, reason: "stale" };
+    const injected = globalThis.${PLAYWRIGHT_GLOBAL};
+    if (!injected) return { ok: false, reason: "stale" };
+    const currentLine = String(injected.ariaSnapshot(node, { mode: "ai" }) || "").split("\\n")[0]
+      .trim().replace(/^[-*]\\s*/, "").replace(/\\s*\\[ref=[^\\]]+\\]/, "");
+    if (currentLine !== expected.description) return { ok: false, reason: "stale" };
+    const rect = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    if (node.matches(":disabled") || node.getAttribute("aria-disabled") === "true") return { ok: false, reason: "disabled" };
+    if (rect.width <= 0 || rect.height <= 0 || style.visibility === "hidden" || style.display === "none" || style.pointerEvents === "none") return { ok: false, reason: "invisible" };
+    const clientWidth = typeof node.clientWidth === "number" && node.clientWidth > 0 ? node.clientWidth : rect.width;
+    const clientHeight = typeof node.clientHeight === "number" && node.clientHeight > 0 ? node.clientHeight : rect.height;
+    const box = {
+      left: rect.left + (typeof node.clientLeft === "number" ? node.clientLeft : 0),
+      top: rect.top + (typeof node.clientTop === "number" ? node.clientTop : 0),
+      width: Math.min(rect.width, clientWidth),
+      height: Math.min(rect.height, clientHeight),
+    };
+    const probes = buildProbes(box, {
+      width: document.documentElement.clientWidth || window.innerWidth || 0,
+      height: document.documentElement.clientHeight || window.innerHeight || 0,
+    });
+    if (probes.length === 0) return { ok: false, reason: "invisible" };
+    const parentAcrossShadow = (el) => {
+      if (el.parentElement) return el.parentElement;
+      const root = el.getRootNode ? el.getRootNode() : null;
+      return root && root.host ? root.host : null;
+    };
+    const deepHit = (x, y) => {
+      let el = document.elementFromPoint(x, y);
+      let guard = 0;
+      while (el && el.shadowRoot && guard < 8) {
+        const inner = typeof el.shadowRoot.elementFromPoint === "function" ? el.shadowRoot.elementFromPoint(x, y) : null;
+        if (!inner || inner === el) break;
+        el = inner;
+        guard += 1;
+      }
+      return el;
+    };
+    const isAncestorOrSelf = (ancestor, el) => {
+      let cur = el;
+      let guard = 0;
+      while (cur && guard < 1024) {
+        if (cur === ancestor) return true;
+        cur = parentAcrossShadow(cur);
+        guard += 1;
+      }
+      return false;
+    };
+    const describe = (el) => sanitizeLabel({
+      tag: el && el.tagName ? String(el.tagName).toLowerCase() : "",
+      role: el && typeof el.getAttribute === "function" ? el.getAttribute("role") : null,
+    });
+    const isSensitive = (el) => {
+      if (!el || typeof el.getAttribute !== "function") return false;
+      const values = ["type", "autocomplete", "name", "id", "placeholder", "role", "aria-label", "inputmode"]
+        .map((name) => name + "=" + String(el.getAttribute(name) || ""))
+        .join(" ").toLowerCase();
+      return /type=password|one-time-code|current-password|new-password|password|passwd|otp|verification|security.?code|credit.?card|card.?number|cvv|cvc|payment/i.test(values);
+    };
+    const hitSensitive = (hit) => {
+      let cur = hit;
+      let guard = 0;
+      while (cur && guard < 1024) {
+        if (isSensitive(cur)) return true;
+        if (cur === node) break;
+        cur = parentAcrossShadow(cur);
+        guard += 1;
+      }
+      return false;
+    };
+    const interactiveBetween = (hit) => {
+      let cur = hit;
+      let guard = 0;
+      while (cur && cur !== node && guard < 1024) {
+        if (isInteractive({
+          tag: cur.tagName ? String(cur.tagName).toLowerCase() : "",
+          role: typeof cur.getAttribute === "function" ? cur.getAttribute("role") : null,
+          tabIndex: typeof cur.tabIndex === "number" ? cur.tabIndex : null,
+          contentEditable: typeof cur.isContentEditable === "boolean" ? cur.isContentEditable : (cur.getAttribute ? cur.getAttribute("contenteditable") : null),
+        })) return true;
+        cur = parentAcrossShadow(cur);
+        guard += 1;
+      }
+      return false;
+    };
+    const blockers = [];
+    let sawInteractiveDescendant = false;
+    const center = probes.find((probe) => probe.kind === "center");
+    for (const probe of probes) {
+      const hit = deepHit(probe.x, probe.y);
+      if (!hit) continue;
+      if (hit === node) {
+        return { ok: true, x: probe.x, y: probe.y, hit: describe(hit), hitSensitive: hitSensitive(hit) };
+      }
+      if (isAncestorOrSelf(node, hit)) {
+        if (interactiveBetween(hit)) {
+          sawInteractiveDescendant = true;
+          continue;
         }
-        return false;
-      };
-      const describeBlocker = (el) => {
-        if (!el || el.nodeType !== 1) return "";
-        const tag = el.tagName ? el.tagName.toLowerCase() : "?";
-        const role = el.getAttribute ? el.getAttribute("role") : null;
-        const cls = typeof el.className === "string" && el.className
-          ? "." + el.className.trim().split(/\\s+/).slice(0, 2).join(".")
-          : "";
-        return (tag + (role ? "[role=" + role + "]" : "") + cls).slice(0, 80);
-      };
-      // 多点采样：中心 + 四角内缩 + 边中点。遮盖层常只挡住中心区域，人工会自适应点边缘。
-      // 坐标统一 clamp 进视口（elementFromPoint 对视口外坐标返回 null）。
-      const vw = document.documentElement.clientWidth;
-      const vh = document.documentElement.clientHeight;
-      const points = [];
-      const addPoint = (px, py) => {
-        const vx = Math.max(0, Math.min(vw - 1, Math.round(px)));
-        const vy = Math.max(0, Math.min(vh - 1, Math.round(py)));
-        points.push([vx, vy]);
-      };
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      const ix = Math.min(2, rect.width / 4);
-      const iy = Math.min(2, rect.height / 4);
-      addPoint(cx, cy);
-      addPoint(rect.left + ix, rect.top + iy);
-      addPoint(rect.right - ix, rect.top + iy);
-      addPoint(rect.left + ix, rect.bottom - iy);
-      addPoint(rect.right - ix, rect.bottom - iy);
-      if (rect.width > 8) {
-        addPoint(rect.left + rect.width * 0.25, cy);
-        addPoint(rect.left + rect.width * 0.75, cy);
+        return { ok: true, x: probe.x, y: probe.y, hit: describe(hit), hitSensitive: hitSensitive(hit) };
       }
-      if (rect.height > 8) {
-        addPoint(cx, rect.top + rect.height * 0.25);
-        addPoint(cx, rect.bottom - rect.height * 0.25);
-      }
-      let firstBlocker = null;
-      for (const [px, py] of points) {
-        const hit = document.elementFromPoint(px, py);
-        if (!hit) continue;
-        if (isHit(hit)) return { ok: true, x: px, y: py };
-        if (!firstBlocker) firstBlocker = describeBlocker(hit);
-      }
-      return { ok: false, occludedBy: firstBlocker || undefined };
-    })()`,
-  }]);
-  return result && typeof result === "object" && (result as { ok?: boolean }).ok === true
-    ? result as { ok: true; x: number; y: number }
-    : (result && typeof result === "object" ? result as SnapshotTargetValidation : { ok: false });
+      // 圆角外/边缘采样可能命中目标祖先或根元素，不算遮挡；跳过该点。
+      if (isAncestorOrSelf(hit, node)) continue;
+      if (hit === document.documentElement || hit === document.body) continue;
+      blockers.push({ probe, label: describe(hit) });
+    }
+    const centerBlocked = center && blockers.find((entry) => entry.probe.x === center.x && entry.probe.y === center.y);
+    const blocker = centerBlocked || blockers[0];
+    return {
+      ok: false,
+      reason: blocker ? "occluded" : sawInteractiveDescendant ? "interactive-descendant" : "invisible",
+      ...(blocker ? { occludedBy: blocker.label } : {}),
+      ...(sawInteractiveDescendant ? { blockedByInteractiveDescendant: true } : {}),
+    };
+  })()`;
+  const result = await contents.executeJavaScriptInIsolatedWorld(PLAYWRIGHT_WORLD_ID, [{ code: script }]);
+  if (result && typeof result === "object" && (result as { ok?: boolean }).ok === true) {
+    const ok = result as { ok: true; x: number; y: number; hit?: string; hitSensitive?: boolean };
+    return {
+      ok: true,
+      x: ok.x,
+      y: ok.y,
+      hit: typeof ok.hit === "string" ? ok.hit : "<element>",
+      hitSensitive: ok.hitSensitive === true,
+    };
+  }
+  return result && typeof result === "object" ? result as SnapshotTargetValidation : { ok: false };
 }
 
 export async function startPlaywrightElementPicker(contents: WebContents): Promise<RuntimeSnapshot> {
