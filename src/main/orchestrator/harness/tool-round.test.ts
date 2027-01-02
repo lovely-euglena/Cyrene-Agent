@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { contextRefRegistry } from "../tools/registry/tool-context";
+import { ContextRefRegistry } from "../context-ref-registry";
 import { toolResultMessage } from "./tool-round";
 import type { ToolCall } from "../vendors/types";
 
@@ -49,5 +50,56 @@ describe("toolResultMessage 图片直发标记升级", () => {
     const observation = JSON.parse(message.content as string) as { output: string };
     expect(observation.output).toContain("图片直发失效");
     expect(observation.output).not.toContain("[图片直发:");
+  });
+
+  it("使用注入的 ContextRefRegistry 并支持自定义 ref id 字符集（审查 !149 P2-5/P2-6）", () => {
+    const refs = new ContextRefRegistry({ createId: () => "custom:id/中文-1" });
+    const ref = refs.issue({
+      conversationId: "conv-custom",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: Date.now() + 60_000,
+      value: { dataUrl: PNG },
+    });
+    expect(ref).toBe("custom:id/中文-1");
+    const message = toolResultMessage(call, {
+      outcome: "success",
+      output: `前缀 [图片直发:${ref}] 后缀`,
+    } as never, "conv-custom", refs);
+
+    expect(Array.isArray(message.content)).toBe(true);
+    const blocks = message.content as Array<{ type: string; text?: string; image_url?: { url: string } }>;
+    expect(blocks.map((block) => block.type)).toEqual(["text", "image_url"]);
+    expect(blocks[1]!.image_url?.url).toBe(PNG);
+    const observation = JSON.parse(blocks[0]!.text!) as { output: string };
+    expect(observation.output).toBe("前缀  后缀");
+    expect(observation.output).not.toContain("[图片直发:");
+  });
+
+  it("truncated 时从完整 output 解析标记并从 preview 清除半截标记（审查 !149 P2-6）", () => {
+    const conversationId = "conv-truncated-marker";
+    const ref = contextRefRegistry.issue({
+      conversationId,
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: Date.now() + 60_000,
+      value: { dataUrl: PNG },
+    });
+    const fullOutput = `前缀 [图片直发:${ref}] 后缀`;
+    const preview = `前缀 [图片直发:${ref.slice(0, 8)}`; // 截断在标记中间
+    const message = toolResultMessage(call, {
+      outcome: "success",
+      truncated: true,
+      preview,
+      output: fullOutput,
+    } as never, conversationId);
+
+    expect(Array.isArray(message.content)).toBe(true);
+    const blocks = message.content as Array<{ type: string; text?: string; image_url?: { url: string } }>;
+    expect(blocks.map((block) => block.type)).toEqual(["text", "image_url"]);
+    expect(blocks[1]!.image_url?.url).toBe(PNG);
+    const observation = JSON.parse(blocks[0]!.text!) as { output: string };
+    expect(observation.output).not.toContain("[图片直发:");
+    expect(observation.output).not.toContain("ctx_");
   });
 });

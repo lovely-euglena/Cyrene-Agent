@@ -153,6 +153,39 @@ describe("ResponsesAdapter — 消息形态映射", () => {
       output: "{\"ok\":true}",
     });
   });
+
+  test("数组型 tool content 投影为文本，不静默清空（含持久化脱敏后的内容）", () => {
+    const raw: ChatMessage = {
+      role: "tool",
+      toolCallId: "call_img",
+      name: "read_image",
+      content: [
+        { type: "text", text: "{\"outcome\":\"success\"}" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,QUJD" } },
+      ],
+    };
+    const rawInput = makeBody([raw]).body.input as Array<Record<string, unknown>>;
+    expect(rawInput[0]).toEqual({
+      type: "function_call_output",
+      call_id: "call_img",
+      output: "{\"outcome\":\"success\"}\n[图片内容已省略]",
+    });
+
+    const sanitized: ChatMessage = {
+      role: "tool",
+      toolCallId: "call_img",
+      name: "read_image",
+      content: [
+        { type: "text", text: "{\"outcome\":\"success\"}" },
+        { type: "text", text: "[图片数据已省略：持久化记录不保存 base64（image/png，约 3 字节）]" },
+      ],
+    };
+    const sanitizedInput = makeBody([sanitized]).body.input as Array<Record<string, unknown>>;
+    const output = sanitizedInput[0]?.output;
+    expect(typeof output).toBe("string");
+    expect(output).toContain("{\"outcome\":\"success\"}");
+    expect(output).toContain("持久化记录不保存 base64");
+  });
 });
 
 describe("ResponsesAdapter — tools 扁平格式", () => {

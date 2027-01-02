@@ -18,6 +18,7 @@
 import type { ChatMessage, ToolCall } from "../vendors/types";
 import type { ToolCallResult } from "../types";
 import { contextRefRegistry } from "../tools/registry/tool-context";
+import type { ContextRefRegistry } from "../context-ref-registry";
 import { TranscriptWriteError } from "../transcript-sink";
 import type { HarnessToolFinishedEvent, SideEffectKind, ToolCallOutcome, ToolObservation } from "./types";
 import type { ToolRiskLevel } from "../../permission-policy";
@@ -360,7 +361,12 @@ async function commitToolResult(
     // Diff Review 卡片证据走独立字段，不受 preview 截断影响
     changes: extractFileChangesFromOutput(result.output),
   });
-  const message = toolResultMessage(call, result, input.toolContext?.conversationId);
+  const message = toolResultMessage(
+    call,
+    result,
+    input.toolContext?.conversationId,
+    input.toolContext?.contextRefs,
+  );
   await commitToolResultMessage(run, {
     call,
     message,
@@ -407,11 +413,25 @@ async function commitToolResult(
  * 这里解析出 ref 并取回图片数据，把 tool 消息升级为 text + image_url 内容块。
  * resolve 失败（过期/找不到）时降级为纯文本，图片信息丢失显式告知模型。
  */
-const DIRECT_IMAGE_REF_PATTERN = /\[图片直发:(ctx_[A-Za-z0-9-]+)\]/g;
+const DIRECT_IMAGE_REF_PATTERN = /\[图片直发:([^\]\s]+)\]/g;
+/** 输出被截断时可能只剩标记前半截（如 `[图片直发:ctx_ab`），需要一并清理避免残留。 */
+const PARTIAL_DIRECT_IMAGE_MARKER_PATTERN = /\[图片直发:[^\]]*$/;
+
+function describeDirectImageRefError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes("E_CONTEXT_REF_TOO_LARGE")) {
+    return "[图片直发失效：图片数据超过容量上限，请缩小图片或重新调用工具获取]";
+  }
+  if (message.includes("E_CONTEXT_REF_EXPIRED") || message.includes("E_CONTEXT_REF_NOT_FOUND")) {
+    return "[图片直发失效：图片数据已过期或已被容量清理，请重新调用工具获取]";
+  }
+  return "[图片直发失效：图片直发引用无效，请重新调用工具获取]";
+}
 
 function extractDirectImages(
   raw: string,
   conversationId: string,
+  refs: ContextRefRegistry = contextRefRegistry,
 ): { text: string; images: string[] } {
   let text = "";
   let lastIndex = 0;
@@ -421,10 +441,12 @@ function extractDirectImages(
     text += raw.slice(lastIndex, index);
     const ref = match[1]!;
     let resolved: { dataUrl?: string; url?: string } | null = null;
+    let failureText = "[图片直发失效：图片数据已过期，请重新调用工具获取]";
     try {
-      resolved = contextRefRegistry.resolve<{ dataUrl?: string; url?: string }>(ref, conversationId, "image");
-    } catch {
+      resolved = refs.resolve<{ dataUrl?: string; url?: string }>(ref, conversationId, "image");
+    } catch (error) {
       resolved = null;
+      failureText = describeDirectImageRefError(error);
     }
     const imageUrl = resolved?.dataUrl?.startsWith("data:image/")
       ? resolved.dataUrl
@@ -432,7 +454,7 @@ function extractDirectImages(
         ? resolved.url
         : null;
     if (imageUrl) images.push(imageUrl);
-    else text += "[图片直发失效：图片数据已过期，请重新调用工具获取]";
+    else text += failureText;
     lastIndex = index + match[0].length;
   }
   text += raw.slice(lastIndex);
@@ -449,24 +471,41 @@ export function toolResultMessage(
   call: ToolCall,
   observation: ToolObservation | { outcome: string; reason: string },
   conversationId?: string,
+  refs: ContextRefRegistry = contextRefRegistry,
 ): ChatMessage {
   const modelObservation = { ...observation } as Record<string, unknown>;
+  // 先用完整 output 解析标记（截断后的 preview 可能把标记切成半截，导致图片无法解析或残留）。
+  const rawOutput = typeof (modelObservation as { output?: unknown }).output === "string"
+    ? modelObservation.output as string
+    : undefined;
+  let images: string[] = [];
+  let extractedText: string | undefined;
+  if (conversationId && rawOutput && rawOutput.includes("[图片直发:")) {
+    const extracted = extractDirectImages(rawOutput, conversationId, refs);
+    images = extracted.images;
+    extractedText = extracted.text;
+  }
   if (modelObservation.truncated === true) {
-    modelObservation.output = modelObservation.preview ?? modelObservation.message;
+    const preview = typeof modelObservation.preview === "string" ? modelObservation.preview : modelObservation.message;
+    let previewText = typeof preview === "string" ? preview : String(preview ?? "");
+    if (previewText.includes("[图片直发:")) {
+      previewText = previewText
+        .replace(DIRECT_IMAGE_REF_PATTERN, "")
+        .replace(PARTIAL_DIRECT_IMAGE_MARKER_PATTERN, "");
+    }
+    modelObservation.output = previewText;
+  } else if (extractedText !== undefined) {
+    modelObservation.output = extractedText;
   }
   delete modelObservation.rawResult;
   delete modelObservation.toolOutputRef;
-  if (conversationId && typeof modelObservation.output === "string" && modelObservation.output.includes("[图片直发:")) {
-    const { text, images } = extractDirectImages(modelObservation.output, conversationId);
-    modelObservation.output = text;
-    if (images.length > 0) {
-      // 保留完整 modelObservation（outcome/reason 等字段），再附图片块；标记已从正文移除。
-      const content: ChatMessage["content"] = [
-        { type: "text", text: JSON.stringify(modelObservation) },
-        ...images.map((url) => ({ type: "image_url" as const, image_url: { url } })),
-      ];
-      return { role: "tool", toolCallId: call.id, name: call.name, content };
-    }
+  if (images.length > 0) {
+    // 保留完整 modelObservation（outcome/reason 等字段），再附图片块；标记已从正文移除。
+    const content: ChatMessage["content"] = [
+      { type: "text", text: JSON.stringify(modelObservation) },
+      ...images.map((url) => ({ type: "image_url" as const, image_url: { url } })),
+    ];
+    return { role: "tool", toolCallId: call.id, name: call.name, content };
   }
   return {
     role: "tool",

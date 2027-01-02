@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PluginTool } from "../plugins/api";
 import { createPluginAgentRunner } from "./plugin-agent";
+import { contextRefRegistry } from "./orchestrator/tools/registry/tool-context";
 
 function goalTool(patch: Partial<PluginTool> = {}): PluginTool {
   return {
@@ -158,6 +159,36 @@ describe("plugin-agent", () => {
       terminal: { status: "success", externalEffectsMayContinue: false },
       rounds: 1,
     });
+  });
+
+  it("Harness 异常时 finally 兜底清理本 run 的 contextRefs（审查 !149 P2-6）", async () => {
+    let issued = "";
+    const runHarness = vi.fn(async (input: any) => {
+      issued = contextRefRegistry.issue({
+        conversationId: input.toolContext.conversationId,
+        runId: input.runId,
+        domain: "tool-image",
+        kind: "image",
+        expiresAt: Date.now() + 60_000,
+        value: { dataUrl: "data:image/png;base64,QUJD" },
+      });
+      throw new Error("harness setup failed");
+    });
+    const runGoal = createPluginAgentRunner({
+      pluginId: "minecraft-bot",
+      pluginSignal: new AbortController().signal,
+      userDataPath: "E:\\test-user-data",
+      agentRuntime: { buildOptions: vi.fn(async () => builtOptions()) } as never,
+      runHarness: runHarness as never,
+    });
+
+    await expect(runGoal({
+      runId: "minecraft-goal-throw",
+      goal: "收集十个木头",
+      tools: [goalTool()],
+    })).rejects.toThrow("harness setup failed");
+    expect(issued).toMatch(/^ctx_/);
+    expect(() => contextRefRegistry.resolve(issued, "plugin:minecraft-bot")).toThrow("E_CONTEXT_REF_NOT_FOUND");
   });
 
   it("硬截止先触发时覆盖 Harness 的 cancelled 终态", async () => {

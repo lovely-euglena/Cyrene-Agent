@@ -201,15 +201,16 @@ return captionImageSafe(filePath, vision);
 
 多模态主模型 + `read_image` / `read_image_url` / `browser_screenshot` 时工具结果经 `contextRef`（15 分钟 TTL、一次性消费、字节/数量上限）侧信道投图，在 harness `tool-round` 解析 `[图片直发:ctx_xxx]` 标记并升级为 `text + image_url` 内容块。状态更新（PR #149）：
 
-- 路由：`resolveToolImageDelivery(settings, { mime? })` 统一处理三态：
-  - 多模态 + `openai` / `auto`：直发（服务端 400 时 harness 剥图转独立 VLM 重试一次）。
+- 路由：`resolveToolImageDelivery(settings, { mime? })` 统一处理三态（transport 显式值优先，auto/缺省按 provider 能力解析）：
+  - 多模态 + `openai`：直发（服务端任意 HTTP 400 时 harness 剥图转独立 VLM 重试一次；llm-host 双轨的 `E_LLM_HTTP_<status>` 也透传 status）。
   - 多模态 + `responses`：tool output 为纯文本，已配独立 VLM → caption，否则带人话原因 reject。
   - 多模态 + `anthropic`：已配独立 VLM 优先 caption（兼容端点不保证支持 `tool_result` 图片块），未配时原生直发。
   - 纯文本主模型：已配独立 VLM → caption，否则 reject。
-  - bmp/svg 等非直发白名单 MIME：有独立 VLM → caption，否则带原因 reject（不做转码）。
-- 协议：OpenAI 兼容协议把同轮全部 tool 消息连续输出后，将图片收拢为紧随其后的一条 user 多模态消息；Anthropic `tool_result.content` 原生块数组；tool result 保留 `outcome` 等 `modelObservation` 字段，标记全量解析并移除。
-- 生命周期与隐私：引用按 run/conversation 终态清理；transcript / 任务会话持久化替换 data URL 为文本占位；摘要/压缩输入剥离图片 base64 只留占位；工具与降级链读取会话/子任务已解析的模型设置（`ToolContext.imageRouteSettings`），不再自行读取默认档案。
-- 已知边界：Anthropic 兼容端点对 `tool_result` 带图的实际支持、OpenAI 兼容层对 tool 后 user 消息的容忍度待真网/实机验证（见 PR #149 剩余缺口）。
+  - bmp/svg 等非直发白名单 MIME：有独立 VLM → caption，否则带原因 reject（不做转码）；`read_image` 按扩展名直接门控，`read_image_url` 按 URL 扩展名推断 MIME（无扩展名 URL 无法预判，直发 400 由降级链兜底）。
+  - 运行上下文缺 `contextRefs` 时回退 caption（优先独立 VLM；否则按 `resolveCaptionVisionConfig` 由 OpenAI 兼容主模型兼职，Anthropic 无 VLM 返回配置错误）。
+- 协议：OpenAI 兼容协议把同轮全部 tool 消息连续输出后，将图片收拢为紧随其后的一条 user 多模态消息；Anthropic `tool_result.content` 原生块数组；tool result 保留 `outcome` 等 `modelObservation` 字段，标记全量解析并移除；持久化脱敏后只剩 text 块时折叠回字符串（ResponsesAdapter 亦对数组型 tool content 做文本投影）。
+- 生命周期与隐私：引用按 run 级清理（`clearRun`，避免同会话并发 run 互清）；transcript / 任务会话持久化替换 data URL 为文本占位；摘要/压缩输入剥离图片 base64 只留占位；工具与降级链优先读取会话/子任务已解析的模型设置（`ToolContext.imageRouteSettings`），仅在无上下文注入的兼容调用中回退默认档案。
+- 已知边界：Anthropic 兼容端点对 `tool_result` 带图的实际支持、OpenAI 兼容层对 tool 后 user 消息的容忍度待真网/实机验证（见 PR #149 剩余缺口）；`read_image_url` 无法预判无扩展名 URL 的 MIME。
 
 ---
 
@@ -228,6 +229,6 @@ return captionImageSafe(filePath, vision);
 
 ## 九、决策点（需要拍板）
 
-1. **阶段 6（工具直返图）要不要进本期**？建议不进——先收口，验证稳定后再做
+1. **阶段 6（工具直返图）要不要进本期**：已由 PR #149 / IKLRQH 实现并在本期交付（见阶段 6 状态更新）；原「建议不进」仅为本设计初稿时的历史意见，已不适用
 2. **moments 的 reject 场景**：静默跳过图片 + log，还是也注入一句提示文字？建议后者（跟附件链路话术统一）
 3. **迁移备份**：`.bak` 文件放 settings 同目录可以吗？还是放 `userData/backups/`？建议后者更干净

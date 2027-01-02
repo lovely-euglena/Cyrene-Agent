@@ -97,19 +97,24 @@ export function sanitizePageElementLabel(input: { tag?: unknown; role?: unknown 
 }
 
 /**
- * 判断辅助命中元素是否为交互控件（按钮/链接/输入/可聚焦/可编辑等）。
- * 目标自身允许是交互控件；但其内部后代命中交互控件时必须拒绝该采样点，避免误点破坏性按钮。
+ * 判断辅助命中元素是否为交互控件（语义标签/role/可聚焦/显式可编辑等）。
+ * 目标自身允许是交互控件；但其内部后代命中交互控件时必须拒绝该采样点，避免误点破坏性控件。
+ * 另补充保守启发式（审查 !149 P1-4）：自绘控件常见 cursor:pointer / draggable / on* 事件属性 /
+ * canvas / area 也拒绝；closed shadow 与 addEventListener 注册的监听无法从页面外识别，属已记录残余限制。
  */
 export function isInteractiveElementDescriptor(input: {
   tag?: unknown;
   role?: unknown;
   tabIndex?: unknown;
   contentEditable?: unknown;
+  cursor?: unknown;
+  draggable?: unknown;
+  hasEventHandler?: unknown;
 }): boolean {
   const tag = typeof input.tag === "string" ? input.tag.toLowerCase() : "";
   const interactiveTags = new Set([
     "a", "button", "input", "select", "textarea", "option", "optgroup", "summary",
-    "details", "label", "audio", "video", "iframe", "object", "embed",
+    "details", "label", "audio", "video", "iframe", "object", "embed", "canvas", "area",
   ]);
   if (interactiveTags.has(tag)) return true;
   const role = typeof input.role === "string" ? input.role.trim().toLowerCase() : "";
@@ -119,7 +124,14 @@ export function isInteractiveElementDescriptor(input: {
   ]);
   if (interactiveRoles.has(role)) return true;
   if (typeof input.tabIndex === "number" && input.tabIndex >= 0) return true;
-  if (input.contentEditable === true || input.contentEditable === "true"
-    || input.contentEditable === "" || input.contentEditable === "plaintext-only") return true;
+  if (typeof input.cursor === "string" && input.cursor.trim().toLowerCase() === "pointer") return true;
+  if (input.draggable === true
+    || (typeof input.draggable === "string" && input.draggable.trim().toLowerCase() === "true")) return true;
+  if (input.hasEventHandler === true) return true;
+  const contentEditable = typeof input.contentEditable === "string"
+    ? input.contentEditable.trim().toLowerCase()
+    : input.contentEditable;
+  if (contentEditable === true || contentEditable === "true"
+    || contentEditable === "" || contentEditable === "plaintext-only") return true;
   return false;
 }

@@ -315,6 +315,24 @@ describe("复审 P1-5 / P2-2：maxRetries 透传与错误分类消费", () => {
     expect(statuses).toEqual([{ maxRetries: 7, retryNumber: 2 }]);
   });
 
+  it("终态 error 事件从 E_LLM_HTTP_<status> 透传上游 HTTP 状态码（供 400 降级门控）", async () => {
+    const stub = new StubLlmHostClient();
+    stub.script = [{
+      events: [{
+        type: "error",
+        code: "E_LLM_HTTP_400",
+        message: "bad request",
+        category: "INVALID_REQUEST",
+        retryable: false,
+      }],
+    }];
+    __setLlmHostClientForTests(stub as unknown as LlmHostClient);
+    const err = await callLLMViaLlmHost(options()).catch((e: unknown) => e) as {
+      modelFailure?: { status?: number; category?: string };
+    };
+    expect(err.modelFailure).toMatchObject({ status: 400, category: "INVALID_REQUEST", retryable: false });
+  });
+
   it("终态 error 事件消费 C# category/retryable（不再固定 SERVER_ERROR）", async () => {
     const stub = new StubLlmHostClient();
     stub.script = [{ events: [{ type: "error", code: "E_LLM_HTTP_0", message: "断网", category: "NETWORK", retryable: false }] }];

@@ -774,8 +774,9 @@ function settleRun(run: HarnessRun): void {
   emitContextUsage(run, "terminal");
   checkpoint(run);
   const runId = run.input.runId ?? run.input.toolContext?.runId;
-  if (runId) contextRefRegistry.clearRun(runId);
-  else if (run.input.toolContext?.conversationId) contextRefRegistry.clear(run.input.toolContext.conversationId);
+  const refs = run.input.toolContext?.contextRefs ?? contextRefRegistry;
+  if (runId) refs.clearRun(runId);
+  else if (run.input.toolContext?.conversationId) refs.clear(run.input.toolContext.conversationId);
 }
 
 /** 用户取消的统一出口：settleRun 后返回空 finalAnswer 的 cancelled 结果。 */

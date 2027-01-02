@@ -1,14 +1,16 @@
 // ── 工具：read_image_url ─────────────────────────────────────
-// 把公网图片 URL 直传给视觉模型分析，返回文字描述。
+// 公网图片 URL 按 image-router 统一投递：多模态主模型经 contextRef 侧信道
+// 随 tool 结果直发图片块（IKLRQH）；纯文本主模型/不支持直发的协议与格式
+// 回退视觉模型转述成文字。
 //
 // 与 read_image / download_file 的分工：
-// - read_image：本地图片文件 → base64 → 视觉模型（fs-tools.ts，落盘链路）
-// - read_image_url：公网 URL → 原样直传视觉模型，厂商服务器自行拉图
+// - read_image：本地图片文件 → base64 → 直发或视觉模型（fs-tools.ts，落盘链路）
+// - read_image_url：公网 URL 原样作为 image_url 块或直传视觉模型，厂商服务器自行拉图
 //   （本机不下载、不转 base64，省流量省内存）
 // - download_file：要把图片存到本地时用（要副本，不是要"看"）
 //
 // 协议构造全部委托 vision-captioner（唯一多模态协议层），本文件只做
-// 参数校验 + 视觉配置检查 + 调用，不碰 image_url 格式细节。
+// 参数校验 + 路由/配置检查 + 调用，不碰 image_url 格式细节。
 
 import type { ToolDefinition } from "../registry/tool-registry";
 import type { ToolContext } from "../registry/tool-context";
@@ -25,6 +27,28 @@ const captionCache = new TtlResultCache<string>(CAPTION_CACHE_TTL_MS);
 /** 清空视觉描述缓存（测试隔离用） */
 export function clearImageCaptionCache(): void {
   captionCache.clear();
+}
+
+const URL_EXT_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".bmp": "image/bmp",
+  ".svg": "image/svg+xml",
+};
+
+/** 按 URL 路径扩展名推断图片 MIME；无法判断时返回 undefined（由 400 降级兜底）。 */
+export function inferImageMimeFromUrl(url: string): string | undefined {
+  try {
+    const pathname = new URL(url).pathname.toLowerCase();
+    const dot = pathname.lastIndexOf(".");
+    if (dot < 0) return undefined;
+    return URL_EXT_MIME[pathname.slice(dot)];
+  } catch {
+    return undefined;
+  }
 }
 
 async function executeReadImageUrl(
@@ -55,7 +79,8 @@ async function executeReadImageUrl(
     const settingsMod = await import("../../../settings/model-settings");
     settings = settingsMod.resolveModelSettingsProfile(settingsMod.loadModelSettings());
   }
-  const delivery = router.resolveToolImageDelivery(settings);
+  const mime = inferImageMimeFromUrl(url);
+  const delivery = router.resolveToolImageDelivery(settings, mime ? { mime } : {});
   const independent = router.resolveIndependentVisionConfig(settings);
 
   if (delivery.mode === "direct" && ctx?.contextRefs) {
@@ -72,10 +97,6 @@ async function executeReadImageUrl(
       `[图片直发:${ref}]\n图片已随本条工具结果附带，请直接结合图片回答，不要为此再调用看图工具。` +
       (userQuery ? `\n用户问题：${userQuery}` : "");
   }
-  if (delivery.mode === "direct" && !ctx?.contextRefs && !independent) {
-    return "[错误] 当前运行上下文不支持图片直发，请改用纯文本主模型或配置独立视觉模型。";
-  }
-
   if (delivery.mode === "reject") {
     return "[错误·配置] " + delivery.reason;
   }
@@ -84,7 +105,16 @@ async function executeReadImageUrl(
 
   // URL 直传：厂商服务器自行拉图，本机不下载
   const { captionImage } = await import("../../vision-captioner");
-  const captionConfig = delivery.mode === "caption" ? delivery.config : independent;
+  let captionConfig: import("../../vision-captioner").VisionConfig | null = null;
+  if (delivery.mode === "caption") {
+    captionConfig = delivery.config;
+  } else if (independent) {
+    captionConfig = independent;
+  } else {
+    const fallback = router.resolveCaptionVisionConfig(settings);
+    if (!fallback.ok) return "[错误·配置] " + fallback.error;
+    captionConfig = fallback.config;
+  }
   if (!captionConfig) return "[错误·配置] 当前没有可用的视觉模型。";
   const result = await captionImage({ url }, userQuery, captionConfig, ctx?.signal);
   // 只有成功描述才写缓存；错误描述（[错误 开头）不缓存，下次重试
@@ -98,7 +128,7 @@ export const readImageUrlTool: ToolDefinition = {
   id: "read_image_url",
   name: "读取网络图片",
   description:
-    "把公网图片 URL 交给主模型或视觉模型查看：多模态主模型直接随工具结果附带图片，纯文本主模型或配置独立视觉模型时转述成文字。图片由模型厂商服务器直接拉取，" +
+    "把公网图片 URL 交给主模型或视觉模型查看：按当前模型与协议路由——多模态主模型（OpenAI 兼容 / Anthropic 原生）通常直接随工具结果附带图片；responses 协议、bmp/svg 等非直发格式、纯文本主模型，或配置独立视觉模型时转述成文字；OpenAI 兼容端点拒绝直发（HTTP 400）时会自动剥图转述重试一次。图片由模型厂商服务器直接拉取，" +
     "本机不下载，适合快速看一眼网上的图。\n\n" +
     "何时用：\n" +
     "- 对话/网页里出现图片 URL，用户问'这图里是什么'\n" +

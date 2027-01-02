@@ -36,6 +36,7 @@ vi.mock("electron", () => ({
 import { runHarnessWithAdapter } from "./harness-adapter";
 import type { HarnessInput } from "./harness";
 import { app } from "electron";
+import { contextRefRegistry } from "./tools/registry/tool-context";
 
 let userDataRoot: string;
 
@@ -98,6 +99,79 @@ describe("runHarnessWithAdapter cancellation context", () => {
 
     await input.requestUserClarification?.({ question: "continue?" });
     expect(clarify).toHaveBeenCalledWith({ question: "continue?" }, signal);
+  });
+
+  it("finally 只清理本 run 签发的 contextRefs：不误清同会话并发 run，异常路径也清理（审查 !149 P1-5/P2-5）", async () => {
+    let issuedByRun = "";
+    let issuedByOther = "";
+    let conversationId = "";
+    runHarness.mockImplementationOnce(async (input: HarnessInput) => {
+      conversationId = input.toolContext!.conversationId!;
+      issuedByOther = contextRefRegistry.issue({
+        conversationId,
+        runId: "concurrent-run",
+        domain: "tool-image",
+        kind: "image",
+        expiresAt: Date.now() + 60_000,
+        value: { dataUrl: "data:image/png;base64,T1RIRVI=" },
+      });
+      issuedByRun = contextRefRegistry.issue({
+        conversationId,
+        runId: input.runId!,
+        domain: "tool-image",
+        kind: "image",
+        expiresAt: Date.now() + 60_000,
+        value: { dataUrl: "data:image/png;base64,UlVO" },
+      });
+      return {
+        finalAnswer: "done",
+        finalState: { todoItems: [], uncertainEffects: [] },
+        terminated: true,
+        rounds: 1,
+        terminal: { status: "success", externalEffectsMayContinue: false },
+      };
+    });
+
+    await runHarnessWithAdapter({
+      runId: "run-cleanup",
+      conversationId: "conv-shared",
+      settings: { provider: "test", baseUrl: "", model: "", apiKey: "", contextWindowTokens: 256_000 },
+      messages: [{ role: "user", content: "hi" }],
+      timeoutMs: 60_000,
+      toolSystemContent: "",
+      soulSystemBaseContent: "",
+      executionMode: "work",
+    } as never, new AbortController().signal, vi.fn());
+
+    expect(() => contextRefRegistry.resolve(issuedByRun, conversationId)).toThrow("E_CONTEXT_REF_NOT_FOUND");
+    expect(contextRefRegistry.resolve(issuedByOther, conversationId)).toEqual({ dataUrl: "data:image/png;base64,T1RIRVI=" });
+    contextRefRegistry.clearRun("concurrent-run");
+
+    // 异常穿透路径同样清理本 run 的引用
+    let issuedOnThrow = "";
+    runHarness.mockImplementationOnce(async (input: HarnessInput) => {
+      conversationId = input.toolContext!.conversationId!;
+      issuedOnThrow = contextRefRegistry.issue({
+        conversationId,
+        runId: input.runId!,
+        domain: "tool-image",
+        kind: "image",
+        expiresAt: Date.now() + 60_000,
+        value: { dataUrl: "data:image/png;base64,VEhST1c=" },
+      });
+      throw new Error("boom");
+    });
+    await expect(runHarnessWithAdapter({
+      runId: "run-throw",
+      conversationId: "conv-shared",
+      settings: { provider: "test", baseUrl: "", model: "", apiKey: "", contextWindowTokens: 256_000 },
+      messages: [{ role: "user", content: "hi" }],
+      timeoutMs: 60_000,
+      toolSystemContent: "",
+      soulSystemBaseContent: "",
+      executionMode: "work",
+    } as never, new AbortController().signal, vi.fn())).rejects.toThrow("boom");
+    expect(() => contextRefRegistry.resolve(issuedOnThrow, conversationId)).toThrow("E_CONTEXT_REF_NOT_FOUND");
   });
 
   it("passes the mobile non-interactive policy and allows tools without approval", async () => {

@@ -626,8 +626,9 @@ toolRegistry.register({
 });
 
 // ── 工具 4：read_image ────────────────────────────────────
-// 资源访问层：读图片→base64→交 vision-captioner 看图→返回文字。
-// 不懂视觉，看图的活外包给 captioner。
+// 资源访问层：按 image-router 统一投递——多模态主模型经 contextRef 侧信道
+// 随 tool 结果直发图片块（IKLRQH）；纯文本主模型、不支持的协议/格式等回退
+// vision-captioner 转述成文字。不懂视觉，看图的活外包给 captioner。
 
 async function executeReadImage(
   args: Record<string, unknown>,
@@ -697,19 +698,25 @@ async function executeReadImage(
       `[图片直发:${ref}]\n图片已随本条工具结果附带，请直接结合图片回答，不要为此再调用看图工具。` +
       (ctx.userQuery ? `\n用户问题：${ctx.userQuery}` : "");
   }
-  if (delivery.mode === "direct" && !ctx?.contextRefs) {
-    if (!independent) {
-      return "[错误] 已读取图片 " + filePath + "（" + humanBytes(stat.size) + "），但当前运行上下文不支持图片直发，请改用纯文本主模型或配置独立视觉模型。";
-    }
-    // 运行上下文缺 side-channel 时回退独立视觉模型，避免直接硬失败。
-  }
   if (delivery.mode === "reject") {
     return "[错误·配置] " + delivery.reason;
   }
 
-  // 纯文本主模型或回退转述：调独立视觉模型，用户问题从 ToolContext 来
+  // 纯文本主模型 / 不支持直发的协议与格式 / 运行上下文缺 side-channel 时回退转述：
+  // 优先独立视觉模型；否则按 resolveCaptionVisionConfig 由 OpenAI 兼容主模型兼职（Anthropic 无 VLM 返回配置错误）。
   const userQuery = ctx?.userQuery ?? "";
-  const captionConfig = delivery.mode === "caption" ? delivery.config : independent;
+  let captionConfig: import("../vision-captioner").VisionConfig | null = null;
+  if (delivery.mode === "caption") {
+    captionConfig = delivery.config;
+  } else if (independent) {
+    captionConfig = independent;
+  } else {
+    const fallback = router.resolveCaptionVisionConfig(settings);
+    if (!fallback.ok) {
+      return "[错误·配置] " + fallback.error;
+    }
+    captionConfig = fallback.config;
+  }
   if (!captionConfig) {
     return "[错误·配置] 当前没有可用的视觉模型。";
   }
@@ -726,7 +733,7 @@ toolRegistry.register({
   id: "read_image",
   name: "读取图片",
   description:
-    "读取本地图片文件：多模态主模型直接随工具结果附带图片查看；纯文本主模型或配置独立视觉模型时由视觉模型转述成文字。支持 png/jpg/jpeg/gif/webp/bmp/svg，最大 5MB。\n\n" +
+    "读取本地图片文件：按当前模型与协议路由——多模态主模型（OpenAI 兼容 / Anthropic 原生）通常直接随工具结果附带图片；responses 协议、bmp/svg 等非直发格式、纯文本主模型，或配置了独立视觉模型（Anthropic）时由视觉模型转述成文字；OpenAI 兼容端点拒绝直发（HTTP 400）时会自动剥图转述重试一次。支持 png/jpg/jpeg/gif/webp/bmp/svg，最大 5MB。\n\n" +
     "何时用：\n" +
     "- 用户提到截图、图片，想知道内容\n" +
     "- 用户说'看看这张图''图片里是什么'\n\n" +

@@ -295,17 +295,28 @@ const MODEL_ERROR_CATEGORIES = new Set([
   "TIMEOUT", "NETWORK", "OVERLOADED", "SERVER_ERROR", "UNAVAILABLE", "CANCELLED", "UNKNOWN",
 ]);
 
+/** 从 llm-host 的 `E_LLM_HTTP_<status>` 错误码还原上游 HTTP 状态码（0 表示网络层失败，不当作 HTTP 状态）。 */
+function httpStatusFromCode(code: unknown): number | undefined {
+  if (typeof code !== "string") return undefined;
+  const match = /^E_LLM_HTTP_(\d{3})$/.exec(code.trim());
+  if (!match) return undefined;
+  const status = Number(match[1]);
+  return Number.isInteger(status) && status >= 100 && status <= 599 ? status : undefined;
+}
+
 function terminalError(ev: LlmHostEvent, model: string): AgentRuntimeError {
   const message = ev.message ?? "llm-host 作业失败";
   const rawCategory = ev.category ?? "";
   const category: ModelErrorCategory = MODEL_ERROR_CATEGORIES.has(rawCategory)
     ? rawCategory as ModelErrorCategory
     : "SERVER_ERROR";
+  const status = httpStatusFromCode(ev.code);
   return new AgentRuntimeError("E_MODEL_REQUEST_FAILED", `[${ev.code ?? "E_LLM_HOST_ERROR"}] ${message}`, {
     modelFailure: {
       provider: "llm-host",
       model,
       category,
+      ...(status !== undefined ? { status } : {}),
       ...(typeof ev.retryable === "boolean" ? { retryable: ev.retryable } : {}),
     },
   });
@@ -331,12 +342,15 @@ function hostBusinessError(err: unknown, phase: string, model: string): AgentRun
   // 复审 P2-4：host-clients 已把 frame.retryable 挂到 Error（如 LANE_FULL retryable:true），
   // 此处按 boolean 透传，不丢可重试信号
   const retryable = (err as { retryable?: unknown } | null)?.retryable;
+  const status = httpStatusFromCode(code)
+    ?? (typeof (err as { status?: unknown } | null)?.status === "number" ? (err as { status: number }).status : undefined);
   return new AgentRuntimeError("E_MODEL_REQUEST_FAILED", `[${code}] llm-host ${phase} 失败: ${err instanceof Error ? err.message : String(err)}`, {
     cause: err,
     modelFailure: {
       provider: "llm-host",
       model,
       category: "SERVER_ERROR",
+      ...(status !== undefined ? { status } : {}),
       ...(typeof retryable === "boolean" ? { retryable } : {}),
     },
   });

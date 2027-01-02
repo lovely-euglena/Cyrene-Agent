@@ -206,58 +206,65 @@ export function createPluginAgentRunner(deps: PluginAgentRunnerDeps): NonNullabl
 
     const toolNames = new Map<string, string>();
     console.info("[plugin-agent] 无头任务开始", { label, runId });
-    const result = await runHarness({
-      systemPrompt: promptLayers.stablePrefix,
-      promptLayers,
-      usageParts: promptLayers.usageParts,
-      messages: built.options.messages,
-      runId,
-      tools,
-      vendorConfig: {
-        provider: built.options.settings.provider,
-        baseUrl: built.options.settings.baseUrl,
-        model: built.options.settings.model,
-        apiKey: built.options.settings.apiKey,
-        explicitTransport: built.options.settings.explicitTransport,
-        reasoning: built.options.settings.reasoning,
-        manualReasoning: built.options.settings.manualReasoning,
-      },
-      config: {
-        maxRounds,
-        maxParallelToolCalls: 1,
-        totalTimeoutMs: maxWallMs,
-        contextWindowTokens: built.options.settings.contextWindowTokens,
-      },
-      signal: signals.signal,
-      onEvent: (event) => projectEvent(options.onEvent, event, toolNames),
-      includeInteractiveTools: false,
-      planState: undefined,
-      taskExecutor: undefined,
-      // 无头运行没有可交互的审批窗口：这里放行的是“插件自己在 options.tools 里显式
-      // 冻结并逐一声明 risk 的自有工具”，不是宿主任意工具。风险级已在
-      // validateAndMapTools 强制声明，供审计/未来策略使用。
-      checkPermission: async () => true,
-      toolContext: {
-        userQuery: goal,
-        conversationId: `plugin:${deps.pluginId}`,
+    let result: Awaited<ReturnType<typeof runHarness>>;
+    try {
+      result = await runHarness({
+        systemPrompt: promptLayers.stablePrefix,
+        promptLayers,
+        usageParts: promptLayers.usageParts,
+        messages: built.options.messages,
         runId,
-        contextRefs: contextRefRegistry,
-        imageRouteSettings: {
-          multimodal: built.options.settings.multimodal,
-          explicitTransport: built.options.settings.explicitTransport,
+        tools,
+        vendorConfig: {
+          provider: built.options.settings.provider,
           baseUrl: built.options.settings.baseUrl,
-          apiKey: built.options.settings.apiKey,
           model: built.options.settings.model,
-          ...(built.options.settings.vision ? { vision: built.options.settings.vision } : {}),
+          apiKey: built.options.settings.apiKey,
+          explicitTransport: built.options.settings.explicitTransport,
+          reasoning: built.options.settings.reasoning,
+          manualReasoning: built.options.settings.manualReasoning,
+        },
+        config: {
+          maxRounds,
+          maxParallelToolCalls: 1,
+          totalTimeoutMs: maxWallMs,
+          contextWindowTokens: built.options.settings.contextWindowTokens,
         },
         signal: signals.signal,
-        mode: "work",
-        permissionMode: "allow_all",
-        metadata: { pluginAgentDiagnosticLabel: label },
-      },
-      toolOutputStore: new FileToolOutputStore(deps.userDataPath),
-      executionLedger: ledgers.forScope(runId),
-    });
+        onEvent: (event) => projectEvent(options.onEvent, event, toolNames),
+        includeInteractiveTools: false,
+        planState: undefined,
+        taskExecutor: undefined,
+        // 无头运行没有可交互的审批窗口：这里放行的是“插件自己在 options.tools 里显式
+        // 冻结并逐一声明 risk 的自有工具”，不是宿主任意工具。风险级已在
+        // validateAndMapTools 强制声明，供审计/未来策略使用。
+        checkPermission: async () => true,
+        toolContext: {
+          userQuery: goal,
+          conversationId: `plugin:${deps.pluginId}`,
+          runId,
+          contextRefs: contextRefRegistry,
+          imageRouteSettings: {
+            multimodal: built.options.settings.multimodal,
+            provider: built.options.settings.provider,
+            explicitTransport: built.options.settings.explicitTransport,
+            baseUrl: built.options.settings.baseUrl,
+            apiKey: built.options.settings.apiKey,
+            model: built.options.settings.model,
+            ...(built.options.settings.vision ? { vision: built.options.settings.vision } : {}),
+          },
+          signal: signals.signal,
+          mode: "work",
+          permissionMode: "allow_all",
+          metadata: { pluginAgentDiagnosticLabel: label },
+        },
+        toolOutputStore: new FileToolOutputStore(deps.userDataPath),
+        executionLedger: ledgers.forScope(runId),
+      });
+    } finally {
+      // Harness 正常结算会 clearRun；这里兜底 setup/异常穿透 settleRun 前的残留引用。
+      contextRefRegistry.clearRun(runId);
+    }
 
     const terminal = signals.firstAbortSource() === "deadline"
       ? { status: "timeout" as const, reason: "timeout", externalEffectsMayContinue: true }

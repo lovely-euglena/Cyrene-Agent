@@ -151,6 +151,15 @@ function assistantFallbackItems(message: ChatMessage, replayed: Array<Record<str
   return fallback;
 }
 
+function toolOutputText(content: ChatMessage["content"] | undefined): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block) => block.type === "text" ? block.text : "[图片内容已省略]")
+    .filter(Boolean)
+    .join("\n");
+}
+
 /**
  * 统一 ChatMessage[] → Responses input items + instructions。
  * system 聚合进 instructions；assistant 优先 rawAssistant 原样回放，
@@ -177,7 +186,9 @@ function toWireInput(
       input.push({
         type: "function_call_output",
         call_id: m.toolCallId,
-        output: typeof m.content === "string" ? m.content : "",
+        // Responses 的 function_call_output 只接受字符串；内容块数组时投影文本块，
+        // 避免历史/恢复数据里数组型 content 被静默清空。
+        output: toolOutputText(m.content),
       });
       continue;
     }

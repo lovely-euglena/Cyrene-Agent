@@ -385,6 +385,9 @@ export function createAgentRuntime(rawDeps: AgentRuntimeDeps): AgentRuntime {
           manualReasoning: settings.manualReasoning,
           contextWindowTokens: settings.contextWindowTokens,
           modelRequestMaxRetries: settings.modelRequestMaxRetries ?? 5,
+          // 与 build-options.ts 的会话路径对齐：工具图片路由与 400 降级都依赖这两个字段。
+          multimodal: settings.multimodal,
+          ...(settings.vision ? { vision: settings.vision } : {}),
         },
         messages: [{ role: "system" as const, content: systemContent }, ...messages],
         // 定时任务也不因整轮耗时被中断；仍保留单次模型/工具自身的超时。

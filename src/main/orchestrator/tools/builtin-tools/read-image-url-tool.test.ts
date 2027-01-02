@@ -3,8 +3,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "../registry/tool-context";
-import { clearImageCaptionCache, readImageUrlTool } from "./read-image-url-tool";
+import { clearImageCaptionCache, inferImageMimeFromUrl, readImageUrlTool } from "./read-image-url-tool";
 import { captionImage } from "../../vision-captioner";
+import { resolveToolImageDelivery } from "../../image-router";
 
 // 视觉配置链路打桩：设置读取 → 路由判定 → 视觉调用
 vi.mock("../../../settings/model-settings", () => ({
@@ -14,7 +15,7 @@ vi.mock("../../../settings/model-settings", () => ({
 vi.mock("../../image-router", () => ({
   // IKLRQH 后 read_image_url 默认路径（测试 settings 无 multimodal=false）走 caption，
   // 与旧 resolveCaptionVisionConfig 行为一致
-  resolveToolImageDelivery: () => ({ mode: "caption", config: { model: "vision-test" } }),
+  resolveToolImageDelivery: vi.fn((..._args: unknown[]) => ({ mode: "caption", config: { model: "vision-test" } })),
   resolveIndependentVisionConfig: () => null,
   resolveCaptionVisionConfig: () => ({ ok: true, config: { model: "vision-test" } }),
 }));
@@ -63,6 +64,19 @@ describe("read_image_url 结果缓存", () => {
     await readImageUrlTool.execute({ url: "https://cache-test.example.com/pic.png" }, ctxWith("图里有什么"));
     await readImageUrlTool.execute({ url: "https://cache-test.example.com/pic.png" }, ctxWith("图里有几个人"));
     expect(captionImageMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("按 URL 扩展名推断 MIME 并传给路由（远程 SVG/BMP 触发格式门控，审查 !149 P2-3）", async () => {
+    expect(inferImageMimeFromUrl("https://example.com/a.PNG?x=1")).toBe("image/png");
+    expect(inferImageMimeFromUrl("https://example.com/a.svg")).toBe("image/svg+xml");
+    expect(inferImageMimeFromUrl("https://example.com/a.bmp#frag")).toBe("image/bmp");
+    expect(inferImageMimeFromUrl("https://example.com/image?id=1")).toBeUndefined();
+    captionImageMock.mockResolvedValue("描述");
+    const deliveryMock = vi.mocked(resolveToolImageDelivery);
+    await readImageUrlTool.execute({ url: "https://cache-test.example.com/icon.svg" }, ctxWith("这是什么"));
+    expect(deliveryMock).toHaveBeenLastCalledWith(expect.anything(), { mime: "image/svg+xml" });
+    await readImageUrlTool.execute({ url: "https://cache-test.example.com/photo" }, ctxWith("这是什么"));
+    expect(deliveryMock).toHaveBeenLastCalledWith(expect.anything(), {});
   });
 
   it("错误描述不进缓存：第一次失败，第二次成功则正常返回", async () => {

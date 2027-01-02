@@ -118,8 +118,9 @@ export async function runHarnessWithAdapter(
   try {
     result = await runCyreneHarness(harnessInput);
   } finally {
-    // 根 run 结束（成功/失败/取消）后清掉本会话残留的临时图片引用；子任务 run 走 clearRun。
-    contextRefRegistry.clear(toolContext.conversationId);
+    // 只清本 run 签发的临时图片引用：同 conversationId 可能并发多个 run
+    //（例如无 workspaceBinding 的定时任务取当前活动会话），不能按会话清空误伤其他 run。
+    (toolContext.contextRefs ?? contextRefRegistry).clearRun(runId);
   }
 
   // ── 转换结果 ──

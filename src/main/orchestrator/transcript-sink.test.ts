@@ -204,6 +204,9 @@ describe("TranscriptSink", () => {
     const persisted = JSON.stringify(entry);
     expect(persisted).not.toContain("QUJDREVG");
     expect(persisted).toContain("持久化记录不保存 base64");
+    // 脱敏后只剩 text 块 → 持久化折叠回字符串，兼容只接受字符串 tool output 的协议
+    const persistedMessage = (entry?.payload as { message?: ChatMessage } | undefined)?.message;
+    expect(typeof persistedMessage?.content).toBe("string");
     expect(Array.isArray(original.content)).toBe(true);
   });
 });

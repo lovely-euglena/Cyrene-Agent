@@ -383,6 +383,27 @@ describe("AgentRuntime buildSchedulerOptions", () => {
     expect(options.onToolFinished).toBeUndefined();
   });
 
+  it("透传 multimodal 与独立 vision 配置，供定时任务图片路由与 400 降级使用", async () => {
+    const vision = { baseUrl: "https://vlm.example/v1", apiKey: "vk", model: "vlm-model" };
+    const base = modelSettingsFixture();
+    // 纯文本主模型 + 已配独立 VLM：定时任务必须拿到 multimodal=false 与 vision，才不会被误判为直发。
+    const pureText = await createAgentRuntime(createFullDeps({
+      loadModelSettings: () => ({ ...base, multimodal: false, vision }),
+    })).buildSchedulerOptions(createScheduledTask({}));
+    expect(pureText.settings).toMatchObject({ multimodal: false, vision });
+
+    // 档案级 multimodal 覆盖：透传 true；未配置 vision 时不产生空字段
+    const multimodal = await createAgentRuntime(createFullDeps({
+      loadModelSettings: () => ({
+        ...base,
+        multimodal: false,
+        modelProfiles: [{ ...base.modelProfiles[0]!, multimodal: true }],
+      }),
+    })).buildSchedulerOptions(createScheduledTask({}));
+    expect(multimodal.settings).toMatchObject({ multimodal: true });
+    expect(multimodal.settings).not.toHaveProperty("vision");
+  });
+
   it("chat 模式不暴露 skill，插件上下文跟随任务冻结的模式", async () => {
     const deps = createFullDeps();
     const runtime = createAgentRuntime(deps);

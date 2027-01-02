@@ -114,6 +114,53 @@ describe("read_image 投递路由", () => {
     });
   });
 
+  it("多模态 direct 但缺 contextRefs：优先独立 VLM，其次 OpenAI 兼容主模型转述，Anthropic 无 VLM 返回配置错误", async () => {
+    const readImage = registeredTools.get("read_image")!;
+    const file = path.join(tmpDir, "fallback.png");
+    fs.writeFileSync(file, Buffer.from([1, 2, 3]));
+    const captionMock = vi.mocked(captionImage);
+    captionMock.mockResolvedValue("转述结果");
+
+    const withVision = await readImage.execute({ path: file }, {
+      userQuery: "看看图",
+      conversationId: "c1",
+      imageRouteSettings: imageSettings,
+    }); // 无 contextRefs、无 VLM：OpenAI 兼容主模型兼职转述
+    expect(withVision).toBe("转述结果");
+    expect(captionMock).toHaveBeenLastCalledWith(
+      { base64: Buffer.from([1, 2, 3]).toString("base64"), mime: "image/png" },
+      "看看图",
+      { baseUrl: "https://api.test/v1", apiKey: "k", model: "m" },
+      undefined,
+    );
+
+    captionMock.mockClear();
+    const withIndependent = await readImage.execute({ path: file }, {
+      userQuery: "看看图",
+      conversationId: "c1",
+      imageRouteSettings: {
+        ...imageSettings,
+        vision: { baseUrl: "https://v.test", apiKey: "vk", model: "vlm" },
+      },
+    });
+    expect(withIndependent).toBe("转述结果");
+    expect(captionMock).toHaveBeenCalledWith(
+      { base64: Buffer.from([1, 2, 3]).toString("base64"), mime: "image/png" },
+      "看看图",
+      { baseUrl: "https://v.test", apiKey: "vk", model: "vlm" },
+      undefined,
+    );
+
+    captionMock.mockClear();
+    const anthropic = await readImage.execute({ path: file }, {
+      userQuery: "看看图",
+      conversationId: "c1",
+      imageRouteSettings: { ...imageSettings, explicitTransport: "anthropic" },
+    });
+    expect(anthropic).toContain("Anthropic");
+    expect(captionMock).not.toHaveBeenCalled();
+  });
+
   it("bmp 直发格式门控：无 VLM 拒绝；有 VLM 回退 caption", async () => {
     const readImage = registeredTools.get("read_image")!;
     const file = path.join(tmpDir, "legacy.bmp");

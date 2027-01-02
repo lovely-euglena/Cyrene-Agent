@@ -72,6 +72,7 @@ export function prepareToolRuntime(input: {
 
   const imageRouteSettings = {
     multimodal: options.settings.multimodal,
+    provider: options.settings.provider,
     explicitTransport: options.settings.explicitTransport,
     baseUrl: options.settings.baseUrl,
     apiKey: options.settings.apiKey,

@@ -346,6 +346,49 @@ describe("OpenAICompatAdapter", () => {
     expect(body.messages[3]).toEqual({ role: "user", content: "那上海呢" });
   });
 
+  test.each([
+    ["data URL", "data:image/png;base64,QUFB"],
+    ["https URL", "https://example.test/only.png"],
+  ])("单工具单图（%s）：tool 消息后接单条 user 多模态消息，后续 user 顺序不变", (_name, url) => {
+    const adapter = new OpenAICompatAdapter("test-openai", capability);
+    const image = { type: "image_url" as const, image_url: { url } };
+    const messages = [
+      { role: "user" as const, content: "看看这张图" },
+      {
+        role: "assistant" as const,
+        content: undefined,
+        toolCalls: [{ id: "tc1", name: "read_image", arguments: '{"path":"a.png"}' }],
+      },
+      {
+        role: "tool" as const,
+        toolCallId: "tc1",
+        name: "read_image",
+        content: [{ type: "text" as const, text: "{\"outcome\":\"success\"}" }, image],
+      },
+      { role: "user" as const, content: "继续" },
+    ];
+    const req = adapter.buildRequest(
+      { model: "test-model", messages },
+      { provider: "Test", baseUrl: "https://e.test/v1", model: "test-model", apiKey: "k" },
+    );
+    const body = JSON.parse(req.body) as { messages: Array<Record<string, unknown>> };
+    expect(body.messages.map((m) => m.role)).toEqual(["user", "assistant", "tool", "user", "user"]);
+    expect(body.messages[2]).toEqual({
+      role: "tool",
+      tool_call_id: "tc1",
+      name: "read_image",
+      content: "{\"outcome\":\"success\"}",
+    });
+    expect(body.messages[3]).toEqual({
+      role: "user",
+      content: [
+        { type: "text", text: "[以下图片来自工具 read_image 的执行结果，请结合上一条工具结果理解]" },
+        image,
+      ],
+    });
+    expect(body.messages[4]).toEqual({ role: "user", content: "继续" });
+  });
+
   test("同轮多个工具带图：全部 tool 消息连续输出，图片收拢到末尾单条 user 消息", () => {
     const adapter = new OpenAICompatAdapter("test-openai", capability);
     const imgA = { type: "image_url" as const, image_url: { url: "data:image/png;base64,QUFB" } };

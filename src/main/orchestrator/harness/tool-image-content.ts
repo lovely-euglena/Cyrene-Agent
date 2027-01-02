@@ -5,7 +5,11 @@ function dataUrlBytes(rest: string): number {
   return Math.max(0, Math.floor((rest.length * 3) / 4) - padding);
 }
 
-/** 把 data URL 图片块替换成不含 base64 的文本占位（用于 transcript / 任务会话持久化）。 */
+/**
+ * 把 data URL 图片块替换成不含 base64 的文本占位（用于 transcript / 任务会话持久化）。
+ * 脱敏后若只剩 text 块，折叠回字符串 content：持久化格式与 main 上 tool 消息一致，
+ * 也避免 ResponsesAdapter 等只接受字符串 tool output 的协议把整条结果清空。
+ */
 export function sanitizeMessageForPersistence(message: ChatMessage): ChatMessage {
   const content = message.content;
   if (!Array.isArray(content)) return message;
@@ -21,7 +25,11 @@ export function sanitizeMessageForPersistence(message: ChatMessage): ChatMessage
       text: `[图片数据已省略：持久化记录不保存 base64（${mime}，约 ${bytes} 字节）]`,
     };
   });
-  return changed ? { ...message, content: blocks } : message;
+  if (!changed) return message;
+  if (blocks.every((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")) {
+    return { ...message, content: blocks.map((block) => block.text).filter(Boolean).join("\n") };
+  }
+  return { ...message, content: blocks };
 }
 
 export function sanitizeMessagesForPersistence(messages: ChatMessage[]): ChatMessage[] {

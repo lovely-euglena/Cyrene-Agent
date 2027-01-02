@@ -370,6 +370,52 @@ describe("TaskRuntime 编排接口（runOrchestrated 注入）", () => {
     ]);
   });
 
+  it("任务会话 checkpoint 持久化脱敏：tool 图片 data URL 替换为文本占位且折叠为字符串（审查 !149 P1-2/P1-5）", async () => {
+    const store = createStore();
+    const runHarness = vi.fn(async (input: any) => {
+      input.onCheckpoint?.({
+        messages: [
+          { role: "user", content: "看图" },
+          {
+            role: "tool",
+            toolCallId: "tc-img",
+            name: "read_image",
+            content: [
+              { type: "text", text: "{\"outcome\":\"success\"}" },
+              { type: "image_url", image_url: { url: "data:image/png;base64,QUJDREVG" } },
+            ],
+          },
+        ],
+        state: { todoItems: [], uncertainEffects: [] },
+        toolOutputs: [],
+        rounds: 1,
+        cache: { cacheEpoch: 1, epochReason: "run_start" },
+        at: Date.now(),
+      });
+      return {
+        finalAnswer: "完成。",
+        finalState: { todoItems: [], uncertainEffects: [] },
+        terminated: false,
+        rounds: 1,
+        terminal: { status: "success" as const, externalEffectsMayContinue: false },
+      };
+    });
+    const execute = createTaskExecutor({ parent, store, runHarness });
+
+    await execute({
+      description: "看图",
+      prompt: "看看这张图",
+      subagentType: "general",
+      companionId: "风堇",
+    });
+
+    const persisted = JSON.stringify(store.get("task-1")?.messages);
+    expect(persisted).not.toContain("QUJDREVG");
+    expect(persisted).toContain("持久化记录不保存 base64");
+    const toolMessage = store.get("task-1")?.messages.find((message) => message.role === "tool");
+    expect(typeof toolMessage?.content).toBe("string");
+  });
+
   it("子代理工具上下文注入 contextRefs 与父 run 已解析的图片路由设置", async () => {
     const store = createStore();
     const imageRouteSettings = {

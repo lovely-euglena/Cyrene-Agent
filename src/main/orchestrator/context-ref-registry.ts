@@ -65,7 +65,10 @@ export class ContextRefRegistry {
     this.sweepExpired();
     const bytes = valueBytes(input.value);
     if (bytes > this.maxBytesPerConversation || bytes > this.maxBytesTotal) {
-      throw new Error("E_CONTEXT_REF_TOO_LARGE");
+      throw new Error(
+        `图片或引用数据过大（约 ${bytes} 字节），超过容量上限（单会话 ${this.maxBytesPerConversation} / 全局 ${this.maxBytesTotal} 字节）；` +
+        "请缩小图片或清理不再使用的引用（E_CONTEXT_REF_TOO_LARGE）。",
+      );
     }
 
     // 先保证单会话计数/字节不超限（只淘汰本会话最旧条目）。
@@ -76,19 +79,33 @@ export class ContextRefRegistry {
       conversationRefs += 1;
       conversationBytes += entry.bytes;
     }
+    let evictedForConversation = 0;
     for (const [contextRef, entry] of [...this.entries]) {
       if (conversationRefs < this.maxRefs && conversationBytes + bytes <= this.maxBytesPerConversation) break;
       if (entry.conversationId !== input.conversationId) continue;
       conversationRefs -= 1;
       conversationBytes -= entry.bytes;
       this.deleteEntry(contextRef);
+      evictedForConversation += 1;
+    }
+    if (evictedForConversation > 0) {
+      console.warn(
+        `[ContextRefRegistry] 会话 ${input.conversationId} 超出容量上限，已淘汰 ${evictedForConversation} 条最旧引用`,
+      );
     }
     // 再保证全进程字节上限（Map 插入顺序即最旧优先，可跨会话淘汰）。
+    let evictedGlobal = 0;
     if (this.totalBytes + bytes > this.maxBytesTotal) {
-      for (const [contextRef, entry] of [...this.entries]) {
+      for (const [contextRef] of [...this.entries]) {
         if (this.totalBytes + bytes <= this.maxBytesTotal) break;
         this.deleteEntry(contextRef);
+        evictedGlobal += 1;
       }
+    }
+    if (evictedGlobal > 0) {
+      console.warn(
+        `[ContextRefRegistry] 全进程引用超出容量上限（${this.maxBytesTotal} 字节），已跨会话淘汰 ${evictedGlobal} 条最旧引用`,
+      );
     }
 
     let contextRef: string;
@@ -147,8 +164,15 @@ export class ContextRefRegistry {
 
   sweepExpired(): void {
     const now = this.now();
+    let removed = 0;
     for (const [contextRef, entry] of [...this.entries]) {
-      if (now >= entry.expiresAt) this.deleteEntry(contextRef);
+      if (now >= entry.expiresAt) {
+        this.deleteEntry(contextRef);
+        removed += 1;
+      }
+    }
+    if (removed > 0) {
+      console.warn(`[ContextRefRegistry] 已清理 ${removed} 条过期引用`);
     }
   }
 

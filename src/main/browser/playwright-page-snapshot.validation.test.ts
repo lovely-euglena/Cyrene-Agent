@@ -178,13 +178,64 @@ describe("validatePlaywrightSnapshotTarget 命中校验", () => {
     }
   });
 
-  it("滚动内容盒排除滚动条区域：采样坐标不落入右侧滚动条", async () => {
+  it("滚动内容盒排除滚动条区域：强制遍历全部采样点且坐标落在 client 内容盒内", async () => {
     const node = targetDiv({ left: 10, top: 10, width: 110, height: 60 });
-    setClientBox(node, 100, 60); // 右侧 10px 为滚动条
+    setClientBox(node, 100, 60); // 右侧 10px 为滚动条，内容盒宽 100（10..110）
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    document.body.appendChild(overlay);
+    const seen: Array<[number, number]> = [];
+    // 中心点也返回遮挡物，确保校验器遍历全部 9 个采样点而不是首个中心点即返回。
+    hits = (x, y) => {
+      seen.push([x, y]);
+      return overlay;
+    };
+
+    const result = await validatePlaywrightSnapshotTarget(fakeContents(), {
+      observationId: "obs-1", ref: "ref-1", description: 'button "Go"',
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe("occluded");
+    expect(seen).toHaveLength(9);
+    // 20% 内缩：内容盒 10..110 → 采样 x 在 30..90；若误用 rect 宽 110 会得到 98。
+    expect(Math.min(...seen.map(([x]) => x))).toBeGreaterThanOrEqual(30);
+    expect(Math.max(...seen.map(([x]) => x))).toBeLessThanOrEqual(90);
+  });
+
+  it("圆角外采样命中页面根/祖先不算遮挡：全部命中 body 时返回 invisible 而非 occluded", async () => {
+    targetDiv();
     const seen: Array<[number, number]> = [];
     hits = (x, y) => {
       seen.push([x, y]);
-      return node;
+      return document.body;
+    };
+
+    const result = await validatePlaywrightSnapshotTarget(fakeContents(), {
+      observationId: "obs-1", ref: "ref-1", description: 'button "Go"',
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("invisible");
+      expect(result.occludedBy).toBeUndefined();
+    }
+    expect(seen).toHaveLength(9);
+  });
+
+  it("中心遮挡时跳过命中祖先的圆角点，仍从其他安全点命中目标", async () => {
+    const node = targetDiv();
+    const wrapper = document.createElement("div");
+    document.body.appendChild(wrapper);
+    wrapper.appendChild(node);
+    const overlay = document.createElement("div");
+    document.body.appendChild(overlay);
+    const seen: Array<[number, number]> = [];
+    hits = (x, y) => {
+      seen.push([x, y]);
+      if (x === 60 && y === 60) return overlay; // 中心被遮挡
+      if ((x === 30 || x === 90) && (y === 30 || y === 90)) return wrapper; // 四角命中祖先
+      return node; // 四边中点命中目标
     };
 
     const result = await validatePlaywrightSnapshotTarget(fakeContents(), {
@@ -192,21 +243,96 @@ describe("validatePlaywrightSnapshotTarget 命中校验", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(Math.max(...seen.map(([x]) => x))).toBeLessThan(110);
+    if (result.ok) {
+      expect(result.x).toBeGreaterThanOrEqual(30);
+      expect(result.x).toBeLessThanOrEqual(90);
+      expect(result.y).toBeGreaterThanOrEqual(30);
+      expect(result.y).toBeLessThanOrEqual(90);
+      expect([result.x, result.y]).not.toEqual([60, 60]);
+    }
+    // 走过中心遮挡 + 四角祖先跳过 + 至少一个安全边中点（命中目标后提前返回）
+    expect(seen.length).toBeGreaterThanOrEqual(6);
+    expect(seen).toContainEqual([60, 60]);
+    expect(seen).toContainEqual([30, 30]);
   });
 
-  it("圆角外采样命中祖先/页面根不算遮挡，仍尝试其他采样点", async () => {
+  it("CSS transform: scale() 下按 offset/client 比例换算内容盒坐标", async () => {
+    const node = targetDiv({ left: 10, top: 10, width: 100, height: 100 });
+    // 布局 200×200 被缩放到 100×100（scale 0.5）；client 180 + 边框 4
+    Object.defineProperty(node, "offsetWidth", { configurable: true, value: 200 });
+    Object.defineProperty(node, "offsetHeight", { configurable: true, value: 200 });
+    setClientBox(node, 180, 180, 4, 4);
+    const overlay = document.createElement("div");
+    document.body.appendChild(overlay);
+    const seen: Array<[number, number]> = [];
+    hits = (x, y) => {
+      seen.push([x, y]);
+      return overlay;
+    };
+
+    await validatePlaywrightSnapshotTarget(fakeContents(), {
+      observationId: "obs-1", ref: "ref-1", description: 'button "Go"',
+    });
+
+    // 内容盒换算后：left=10+2=12，size=180*0.5=90 → 20% 内缩坐标 30..84
+    expect(Math.min(...seen.map(([x]) => x))).toBe(30);
+    expect(Math.max(...seen.map(([x]) => x))).toBe(84);
+  });
+
+  it("contenteditable 目标命中内部 span 允许（显式属性判定，不被继承值误拒）", async () => {
+    const editor = document.createElement("div");
+    editor.setAttribute("contenteditable", "true");
+    document.body.appendChild(editor);
+    setRect(editor, { left: 10, top: 10, width: 100, height: 100 });
+    setClientBox(editor, 100, 100);
+    installRefs(editor, 'textbox "editor"');
+    const inner = document.createElement("span");
+    inner.textContent = "text";
+    editor.appendChild(inner);
+    hits = () => inner;
+
+    const result = await validatePlaywrightSnapshotTarget(fakeContents(), {
+      observationId: "obs-1", ref: "ref-1", description: 'textbox "editor"',
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.hit).toBe("<span>");
+      expect(result.hitEditable).toBe(true);
+    }
+  });
+
+  it.each([
+    ["onclick 属性", () => {
+      const el = document.createElement("div");
+      el.setAttribute("onclick", "doThing()");
+      return el;
+    }],
+    ["cursor:pointer 自绘控件", () => {
+      const el = document.createElement("div");
+      el.style.cursor = "pointer";
+      return el;
+    }],
+    ["draggable=true 拖拽手柄", () => {
+      const el = document.createElement("div");
+      el.setAttribute("draggable", "true");
+      return el;
+    }],
+    ["canvas", () => document.createElement("canvas")],
+  ])("非语义交互后代（%s）被保守拒绝，避免误点", async (_name, createChild) => {
     const node = targetDiv();
-    hits = (x, y) => (x === 30 || y === 30 ? document.body : node);
+    const child = createChild();
+    node.appendChild(child);
+    hits = () => child;
 
     const result = await validatePlaywrightSnapshotTarget(fakeContents(), {
       observationId: "obs-1", ref: "ref-1", description: 'button "Go"',
     });
 
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.x).toBeGreaterThanOrEqual(50);
-      expect(result.y).toBeGreaterThanOrEqual(50);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("interactive-descendant");
+      expect(result.blockedByInteractiveDescendant).toBe(true);
     }
   });
 
@@ -241,6 +367,28 @@ describe("validatePlaywrightSnapshotTarget 命中校验", () => {
     if (result.ok) {
       expect(result.hitSensitive).toBe(true);
       expect(result.hit).toBe("<span>");
+      expect(result.hitEditable).toBe(false);
+    }
+  });
+
+  it("同时存在遮挡与内部交互后代时两者均回报，不隐藏遮挡信息", async () => {
+    const node = targetDiv();
+    const innerButton = document.createElement("button");
+    node.appendChild(innerButton);
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    document.body.appendChild(overlay);
+    hits = (x, y) => (x === 60 && y === 60 ? overlay : innerButton);
+
+    const result = await validatePlaywrightSnapshotTarget(fakeContents(), {
+      observationId: "obs-1", ref: "ref-1", description: 'button "Go"',
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("occluded");
+      expect(result.occludedBy).toBe("<div role=dialog>");
+      expect(result.blockedByInteractiveDescendant).toBe(true);
     }
   });
 

@@ -1,6 +1,6 @@
 # Cyrene 右侧浏览器控制方案
 
-> 设计日期：2026-10-01。实现基线是浏览器隔离工作区的 `bc587073`；用户已确认方案并要求开始实施。代码已落入本隔离工作区，尚未运行构建或测试。
+> 设计日期：2026-10-01。实现基线是浏览器隔离工作区的 `bc587073`；用户已确认方案并要求开始实施。状态（PR #149 更新）：点击命中校验、交互工具与截图图片路由已实现，`check:*` 与相关单测/jsdom 集成测试通过；真机 GUI 冒烟与真网图片直发验证待有 GUI/网络环境补做。
 
 ## 目标与范围
 
@@ -18,7 +18,7 @@ Cyrene 能在同一次任务中打开右侧浏览器、进入指定网站、读�
 | [Playwright 页面快照](../../src/main/browser/playwright-page-snapshot.ts) 的原始语义树、`observationId`、`ref` 映射 | 延续现有元素识别和用户手选元素的编号，不另造 HTML 清理器 | 操作前重新确认节点、可见性、命中位置和编号有效性 |
 | 已安装的 `@playwright/mcp` | 保留作能力参考，不作为右侧浏览器控制入口 | 单独接 MCP 不会自动绑定当前 Electron 标签；仍需连接与标签映射，还增加一层工具传输 |
 | Electron 的 `webContents` 输入及 `capturePage` 接口 | 对既有网页视图输入和截图；截图直接取网页视口 | 输入事件在当前窗口、焦点与复杂网页上的行为需先做针对性验证；图片还要送进模型视觉链路 |
-| [图片路由](../../src/main/orchestrator/image-router.ts) 和 [视觉转述器](../../src/main/orchestrator/vision-captioner.ts) | 纯文本主模型使用已配置的视觉模型转述截图 | 多模态主模型直接接收截图，需要扩展目前仅支持字符串的工具结果 |
+| [图片路由](../../src/main/orchestrator/image-router.ts) 和 [视觉转述器](../../src/main/orchestrator/vision-captioner.ts) | 统一走 `resolveToolImageDelivery`：多模态主模型经 contextRef 侧信道随 tool 结果直发图片块（OpenAI 兼容 / Anthropic 原生）；纯文本主模型、responses 协议或独立视觉模型配置走 `vision-captioner` 转述；直发 400 自动剥图转述重试一次 | 真网/真机验证（Anthropic 兼容端点 `tool_result` 图片、OpenAI 兼容层对 tool 后 user 消息的容忍度）待补 |
 | [工具注册与权限](../../src/main/orchestrator/tools/registry/tool-registry.ts) | 沿用现有工具定义、Work／Code 模式、`input-control` 权限与工具执行记录 | 一次运行内工具清单目前固定，真正的按控制状态暴露需要改 Harness |
 
 Playwright 官方的 `connectOverCDP` 可以接入现有 Chromium，但其官方文档说明该连接的能力低于 Playwright 原生连接，且非 Playwright 启动的浏览器可能有兼容差异。首版优先复用当前快照与 Electron 的输入接口，只写将 `ref` 映射到既有网页视图的适配代码。当前快照依赖 Playwright 包内的非公开注入脚本，后续升级依赖必须验证兼容性。Electron 的 `sendInputEvent` 要求宿主窗口有焦点；首版遇到失焦应明确暂停操作，不主动抢用户焦点。若输入验证发现不可接受的兼容问题，再单独评估 CDP 输入，不同时维护两套选择器与浏览器实例。
@@ -61,7 +61,7 @@ Playwright 官方的 `connectOverCDP` 可以接入现有 Chromium，但其官方
          → 检查操作结果 → 重新读取页面 → 继续或退出控制
 ```
 
-每个标签只保留最新观察。导航、重新观察、标签切换和关闭必须使旧编号失效；现有 `activateTab` 尚未在切换时清除观察，实施时须补上。普通单页应用更新虽未必触发导航，执行器仍须在动作前确认节点仍连接在当前文档、角色／名称与快照相符、可见且命中目标。命中校验使用实时 `getBoundingClientRect` 与 client 内容盒（排除滚动条边缘）：正常元素采样中心 + 四角（20% 比例内缩）+ 四边中点共 9 点，宽/高 ≤ 8px 的小元素退化为单点中心；open shadow DOM 经 `shadowRoot.elementFromPoint` / `getRootNode().host` 穿透；非中心点允许命中目标的非交互后代（如按钮内文字 span），但命中目标内部的交互控件（按钮、链接、输入、可聚焦/可编辑元素）时拒绝该点，全部失配时拒绝并报告遮挡元素，避免从「拒绝」变成误点破坏性控件。`fill` 在验证后对实际命中元素链重新做密码/验证码/支付字段敏感判定。无法确认就拒绝并要求重新观察，绝不把旧 `ref` 猜成新页面上的另一个元素。
+每个标签只保留最新观察。导航、重新观察、标签切换和关闭必须使旧编号失效；现有 `activateTab` 尚未在切换时清除观察，实施时须补上。普通单页应用更新虽未必触发导航，执行器仍须在动作前确认节点仍连接在当前文档、角色／名称与快照相符、可见且命中目标。命中校验使用实时 `getBoundingClientRect` 与 client 内容盒（排除滚动条边缘；有 CSS `transform: scale()` 时按 offset/client 比例换算）：正常元素采样中心 + 四角（20% 比例内缩）+ 四边中点共 9 点，宽/高 ≤ 8px 的小元素退化为单点中心；open shadow DOM 经 `shadowRoot.elementFromPoint` / `getRootNode().host` 穿透；非中心点允许命中目标的非交互后代（如按钮内文字 span），但命中目标内部的交互控件时拒绝该点，全部失配时拒绝并报告遮挡元素，避免从「拒绝」变成误点破坏性控件。交互控件判定除语义标签/role/tabIndex 外，仅按显式 `contenteditable` 属性（不把 contenteditable 宿主后代的继承值误判为控件，保证富文本编辑器可点击/填入），并补充保守启发式：自身定义的 `cursor:pointer`、`draggable="true"`、内联 `on*` 事件属性/`onclick`、`canvas`/`area`。残余限制：closed shadow host、`addEventListener` 注册的监听、由父级继承 cursor 的自绘控件无法从页面外可靠识别，仍需真机命中率验证并在失败时保守重选目标。`fill` 在验证后对实际命中元素链重新做密码/验证码/支付字段敏感判定，并拒绝未识别为可编辑控件的命中元素。无法确认就拒绝并要求重新观察，绝不把旧 `ref` 猜成新页面上的另一个元素。
 
 动作按顺序执行。输入接口只在网页视图就绪时使用，不固定睡眠；每个动作有超时，返回“已执行／未执行／结果不确定”的明确状态。动作后不自动把整份网页树塞进结果，Cyrene 再调用页面读取工具观察变化。网页较长时先滚动再观察；跨域 iframe 和 Canvas 的可读性沿用当前快照限制，必要时用截图补充。
 
@@ -71,10 +71,10 @@ Playwright 官方的 `connectOverCDP` 可以接入现有 Chromium，但其官方
 
 控制器对绑定标签的 `webContents.capturePage()` 截当前网页视口。截图前确认标签仍显示、视图尺寸有效、加载状态可用，并限制像素与字节数。截图来自网页本身；按钮栏、其他窗口和桌面不进入图片。动画页面按捕获瞬间呈现；用户滚动后再调用即得到新的视口。
 
-当前 [ToolDefinition.execute](../../src/main/orchestrator/tools/registry/tool-registry.ts) 和 [工具执行结果](../../src/main/orchestrator/types.ts) 都只支持字符串，所以把 PNG 路径或 base64 文本返回给模型并不等于让它看到了图。目标实现有两条明确路径：
+[ToolDefinition.execute](../../src/main/orchestrator/tools/registry/tool-registry.ts) 的普通返回值仍是字符串；图片直发通过 contextRef 侧信道实现。当前实现（PR #149 / IKLRQH）：
 
-- 主模型支持图像：扩展工具结果为“简短文字 + 图片附件”，在工具轮、持久化、上下文计算及各模型协议适配中传递真正的图片内容。图片字节不进入普通文本日志或工具结果截断器。
-- 首轮实现：截图统一走现有视觉转述器。图片字节只作为视觉请求的图片输入，不进入普通工具文本或日志；多模态兼容配置复用主模型端点，文本模型使用已配置的视觉模型。Cyrene 收到明确标注的视觉转述，没有可用视觉模型时明确报错。
+- 主模型支持图像：`browser_screenshot` 经 `resolveToolImageDelivery` 判定为 direct 时，把 PNG data URL 写入 `contextRefRegistry`，工具返回文本携带 `[图片直发:ctx_xxx]` 标记；harness 在 tool round 解析为 `text + image_url` 内容块，再交由各协议适配层传递真正的图片内容。图片字节不进入普通文本日志或工具结果截断器。
+- 回退转述：纯文本主模型、responses 协议、非直发格式或已配置独立视觉模型时走 `vision-captioner` 转述；直发被服务端 400 拒绝时 harness 剥图并用独立视觉模型转述重试一次。没有可用视觉模型时返回可操作错误。用户界面可展示原始截图，模型看到原图还是转述，工具结果须明确标识。
 
 即使配置表标记某模型支持视觉，也要以实际使用的协议和端到端图片工具结果验证为准。用户界面可以展示原始截图；模型看到原图还是转述，工具结果须明确标识。首版不提供后台隐藏截图。
 
@@ -92,7 +92,7 @@ Playwright 官方的 `connectOverCDP` 可以接入现有 Chromium，但其官方
 
 导航、点击、输入、按键和滚动都声明 `effectKind: "mutation"`，由现有调度器串行执行，并在只读计划中禁止导航与交互。点击、输入、按键和滚动复用现有 `input-control` 风险等级；导航还受网络权限约束；截图按图片路由处理。现有权限档位下，`full` 放行 `input-control`、`per-action` 逐次询问、只读和 `scoped` 档位拒绝；进入控制模式不能绕过此策略。若以后希望 `scoped` 档位也能控制网页，再设计独立的浏览器授权，不把文件权限暗改为全访问。
 
-控制工具支持 Work、Code 和 Learn 模式，Chat 模式沿用现有不提供工具的规则。`browser_fill` 执行前根据目标节点的 `type`、`autocomplete` 等属性识别密码、一次性验证码和支付字段；首版交给用户手动填写。普通输入值仍可能进入现有工具调用轨迹与持久化记录，不能把“工具结果不回显”误认为“完全不记录”。控制器是最终执行门禁，Skill 只能教 Cyrene 按步骤操作，不能代替权限校验。
+控制工具支持 Work、Code 和 Learn 模式，Chat 模式沿用现有不提供工具的规则。`browser_fill` 执行前根据目标节点的 `type`、`autocomplete` 等属性识别密码、一次性验证码和支付字段；验证命中后还会对实际命中元素到目标节点的祖先链重新做敏感属性判定，并拒绝明显不可编辑的命中元素（input/textarea/contenteditable/textbox 之外）；首版交给用户手动填写。普通输入值仍可能进入现有工具调用轨迹与持久化记录，不能把“工具结果不回显”误认为“完全不记录”。控制器是最终执行门禁，Skill 只能教 Cyrene 按步骤操作，不能代替权限校验。
 
 ## 界面与 Skill
 

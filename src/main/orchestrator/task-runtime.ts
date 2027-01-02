@@ -203,7 +203,10 @@ function resolveTaskModel(
       ?? profile.contextWindowTokens
       ?? modelSettings.contextWindowTokens,
     imageRouteSettings: {
-      multimodal: modelOption?.multimodal ?? profile.multimodal ?? expanded.multimodal,
+      // 与 resolveSessionModelSettings 同口径：未在档案/模型覆盖时回退全局设置，
+      // 不能回退 expanded.multimodal（expanded 按档案默认模型展开，不是本次选中的 taskModel）。
+      multimodal: modelOption?.multimodal ?? profile.multimodal ?? modelSettings.multimodal,
+      provider: expanded.provider,
       explicitTransport: expanded.explicitTransport,
       baseUrl: expanded.baseUrl,
       apiKey: expanded.apiKey,

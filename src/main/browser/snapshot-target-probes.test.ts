@@ -87,7 +87,21 @@ describe("isInteractiveElementDescriptor", () => {
     expect(isInteractiveElementDescriptor({ tag: "span", role: "button" })).toBe(true);
     expect(isInteractiveElementDescriptor({ tag: "span", tabIndex: 0 })).toBe(true);
     expect(isInteractiveElementDescriptor({ tag: "span", contentEditable: true })).toBe(true);
+    expect(isInteractiveElementDescriptor({ tag: "span", contentEditable: "" })).toBe(true);
+    expect(isInteractiveElementDescriptor({ tag: "span", contentEditable: "plaintext-only" })).toBe(true);
+    expect(isInteractiveElementDescriptor({ tag: "span", contentEditable: "false" })).toBe(false);
     expect(isInteractiveElementDescriptor({ tag: "span", tabIndex: -1 })).toBe(false);
     expect(isInteractiveElementDescriptor({ tag: "span" })).toBe(false);
+  });
+
+  it("补充保守启发式：cursor:pointer / draggable / 事件属性 / canvas / area（审查 !149 P1-4）", () => {
+    expect(isInteractiveElementDescriptor({ tag: "span", cursor: "pointer" })).toBe(true);
+    expect(isInteractiveElementDescriptor({ tag: "span", cursor: "text" })).toBe(false);
+    expect(isInteractiveElementDescriptor({ tag: "span", draggable: true })).toBe(true);
+    expect(isInteractiveElementDescriptor({ tag: "span", draggable: "true" })).toBe(true);
+    expect(isInteractiveElementDescriptor({ tag: "span", draggable: "false" })).toBe(false);
+    expect(isInteractiveElementDescriptor({ tag: "div", hasEventHandler: true })).toBe(true);
+    expect(isInteractiveElementDescriptor({ tag: "canvas" })).toBe(true);
+    expect(isInteractiveElementDescriptor({ tag: "area" })).toBe(true);
   });
 });

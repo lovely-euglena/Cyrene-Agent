@@ -11,6 +11,10 @@ vi.mock("../../settings/model-settings", () => ({
 vi.mock("../image-router", () => ({
   resolveToolImageDelivery: vi.fn(),
   resolveIndependentVisionConfig: vi.fn(() => null),
+  resolveCaptionVisionConfig: vi.fn(() => ({
+    ok: true,
+    config: { baseUrl: "https://api.example.com/v1", apiKey: "k", model: "gpt-4o" },
+  })),
 }));
 
 vi.mock("../vision-captioner", () => ({

@@ -172,6 +172,61 @@ describe("400 降级链（harness 级）", () => {
     expect(input.toolContext?.imageRouteSettings?.multimodal).toBe(false);
   });
 
+  it("llm-host 形态 400（仅 status 透传、无厂商分类）同样触发剥图转述重试", async () => {
+    callLLMMock.mockRejectedValueOnce(new AgentRuntimeError("E_MODEL_REQUEST_FAILED", "[E_LLM_HTTP_400] bad request", {
+      modelFailure: { provider: "llm-host", model: "m", category: "SERVER_ERROR", status: 400, retryable: false },
+    })).mockResolvedValueOnce(assistantResponse("llm-host recovered"));
+    captionImageMock.mockResolvedValue("图里是猫");
+    const input = harnessInput();
+
+    const result = await runCyreneHarness(input);
+
+    expect(result.finalAnswer).toBe("llm-host recovered");
+    expect(callLLMMock).toHaveBeenCalledTimes(2);
+    expect(captionImageMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("降级重试后的后续轮请求复用替换映射，不重复转述也不改 run.messages", async () => {
+    callLLMMock
+      .mockRejectedValueOnce(http400())
+      .mockResolvedValueOnce({
+        assistantMessage: {
+          role: "assistant",
+          content: "",
+          toolCalls: [{ id: "tc-next", name: "echo_tool", arguments: "{}" }],
+        },
+        text: "",
+        toolCalls: [{ id: "tc-next", name: "echo_tool", arguments: "{}" }],
+        finishReason: "tool_calls",
+        raw: {},
+      })
+      .mockResolvedValueOnce(assistantResponse("third round"));
+    captionImageMock.mockResolvedValue("图里是猫");
+    const input = harnessInput({
+      tools: [{
+        id: "echo_tool",
+        name: "echo",
+        description: "echo",
+        enabled: true,
+        inputSchema: { type: "object", properties: {} },
+        execute: async () => "ok",
+      }],
+    });
+
+    const result = await runCyreneHarness(input);
+
+    expect(result.finalAnswer).toBe("third round");
+    expect(callLLMMock).toHaveBeenCalledTimes(3);
+    expect(captionImageMock).toHaveBeenCalledTimes(1);
+    // 第三轮仍把历史 tool 图片消息替换为转述文本副本，而非重新写回数组
+    const thirdMessages = callLLMMock.mock.calls[2]![2] as ChatMessage[];
+    const originalTool = thirdMessages.find((message) => message.role === "tool" && message.toolCallId === "tc1");
+    expect(typeof originalTool?.content).toBe("string");
+    expect(originalTool?.content).toContain("图里是猫");
+    // run.messages 保持原始带图形态
+    expect(Array.isArray(input.messages[1]!.content)).toBe(true);
+  });
+
   it("降级重试仍 400 时不再二次降级（一次 run 只降级一次）", async () => {
     callLLMMock.mockRejectedValue(http400());
     captionImageMock.mockResolvedValue("转述");

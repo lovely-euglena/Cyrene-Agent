@@ -132,10 +132,30 @@ describe("resolveCaptionVisionConfig 图片转述", () => {
 });
 
 describe("resolveToolImageDelivery 工具图片投递矩阵", () => {
-  it("多模态 + OpenAI 兼容（auto/openai）无论是否配置 VLM 都直发", () => {
+  it("多模态 + OpenAI 兼容（openai）无论是否配置 VLM 都直发", () => {
     expect(resolveToolImageDelivery(makeSettings({ multimodal: true }))).toEqual({ mode: "direct" });
     expect(resolveToolImageDelivery(makeSettings({ multimodal: true, vision: VISION }))).toEqual({ mode: "direct" });
+    expect(resolveToolImageDelivery(makeSettings({ multimodal: true, explicitTransport: "openai" }))).toEqual({ mode: "direct" });
+  });
+
+  it("auto/缺省 transport 按 provider 能力解析，不一律当作 OpenAI 兼容（审查 !149 P2-2）", () => {
+    const raw = (provider: string, explicitTransport?: "auto" | "openai" | "anthropic" | "responses") => ({
+      provider,
+      multimodal: true,
+      explicitTransport,
+      baseUrl: "https://api.example.com/v1",
+      apiKey: "sk-test",
+      model: "test-model",
+    });
+    // Claude/MiniMax 走 anthropic：有 VLM 优先 caption；无 VLM 才原生直发
+    expect(resolveToolImageDelivery({ ...raw("Claude（Anthropic）", "auto"), vision: VISION })).toEqual({ mode: "caption", config: VISION });
+    expect(resolveToolImageDelivery(raw("Claude（Anthropic）"))).toEqual({ mode: "direct" });
     expect(resolveToolImageDelivery(makeSettings({ multimodal: true, explicitTransport: "auto" }))).toEqual({ mode: "direct" });
+    // ChatGPT 默认 responses：有 VLM → caption，无 VLM → reject
+    expect(resolveToolImageDelivery({ ...raw("ChatGPT（OpenAI）", "auto"), vision: VISION })).toEqual({ mode: "caption", config: VISION });
+    expect(resolveToolImageDelivery(raw("ChatGPT（OpenAI）")).mode).toBe("reject");
+    // 无 provider 的兼容调用（旧测试/Lite 型）仍按 openai 直发
+    expect(resolveToolImageDelivery({ baseUrl: "x", apiKey: "k", model: "m", multimodal: true })).toEqual({ mode: "direct" });
   });
 
   it("纯文本主模型：有独立 VLM → caption；无 VLM → 人话 reject", () => {

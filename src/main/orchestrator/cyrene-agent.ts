@@ -496,6 +496,7 @@ export class CyreneAgent extends AbstractAgent {
               contextRefs: contextRefRegistry,
               imageRouteSettings: {
                 multimodal: options.settings.multimodal,
+                provider: options.settings.provider,
                 explicitTransport: options.settings.explicitTransport,
                 baseUrl: options.settings.baseUrl,
                 apiKey: options.settings.apiKey,

@@ -24,7 +24,8 @@ export interface ToolContext {
   contextRefs?: ContextRefRegistry;
   /**
    * 当前 run 已解析的会话/子任务模型设置（图片路由用）。
-   * 工具与降级链必须优先使用它，不能自行回退读取全局默认档案。
+   * 工具与降级链必须优先使用它；仅在无上下文注入的兼容调用（旧测试/直接调用工具）中
+   * 才回退读取全局默认档案。
    */
   imageRouteSettings?: ImageRouteSettings;
   /** 父运行取消信号。工具应在长操作中检查 signal.aborted 并抛出 AbortError。

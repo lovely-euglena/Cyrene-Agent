@@ -409,7 +409,7 @@ export async function capturePlaywrightPageSnapshot(contents: WebContents): Prom
 }
 
 export type SnapshotTargetValidation =
-  | { ok: true; x: number; y: number; hit: string; hitSensitive: boolean }
+  | { ok: true; x: number; y: number; hit: string; hitSensitive: boolean; hitEditable: boolean }
   | {
     ok: false;
     reason?: "stale" | "disabled" | "invisible" | "occluded" | "interactive-descendant";
@@ -441,11 +441,21 @@ export async function validatePlaywrightSnapshotTarget(
     const style = getComputedStyle(node);
     if (node.matches(":disabled") || node.getAttribute("aria-disabled") === "true") return { ok: false, reason: "disabled" };
     if (rect.width <= 0 || rect.height <= 0 || style.visibility === "hidden" || style.display === "none" || style.pointerEvents === "none") return { ok: false, reason: "invisible" };
-    const clientWidth = typeof node.clientWidth === "number" && node.clientWidth > 0 ? node.clientWidth : rect.width;
-    const clientHeight = typeof node.clientHeight === "number" && node.clientHeight > 0 ? node.clientHeight : rect.height;
+    // clientWidth/clientLeft 是布局像素；元素有 CSS transform: scale() 时需按
+    // getBoundingClientRect 与 offsetWidth/offsetHeight 的比例换算后统一到视口坐标。
+    const layoutWidth = typeof node.offsetWidth === "number" && node.offsetWidth > 0 ? node.offsetWidth : rect.width;
+    const layoutHeight = typeof node.offsetHeight === "number" && node.offsetHeight > 0 ? node.offsetHeight : rect.height;
+    const scaleX = layoutWidth > 0 ? rect.width / layoutWidth : 1;
+    const scaleY = layoutHeight > 0 ? rect.height / layoutHeight : 1;
+    const clientWidth = typeof node.clientWidth === "number" && node.clientWidth > 0
+      ? node.clientWidth * scaleX
+      : rect.width;
+    const clientHeight = typeof node.clientHeight === "number" && node.clientHeight > 0
+      ? node.clientHeight * scaleY
+      : rect.height;
     const box = {
-      left: rect.left + (typeof node.clientLeft === "number" ? node.clientLeft : 0),
-      top: rect.top + (typeof node.clientTop === "number" ? node.clientTop : 0),
+      left: rect.left + (typeof node.clientLeft === "number" ? node.clientLeft : 0) * scaleX,
+      top: rect.top + (typeof node.clientTop === "number" ? node.clientTop : 0) * scaleY,
       width: Math.min(rect.width, clientWidth),
       height: Math.min(rect.height, clientHeight),
     };
@@ -506,12 +516,44 @@ export async function validatePlaywrightSnapshotTarget(
       let cur = hit;
       let guard = 0;
       while (cur && cur !== node && guard < 1024) {
+        const style = typeof getComputedStyle === "function" ? getComputedStyle(cur) : null;
+        const parent = parentAcrossShadow(cur);
+        const parentStyle = parent && typeof getComputedStyle === "function" ? getComputedStyle(parent) : null;
+        // 只认「自身定义」的 pointer cursor：后代继承自目标按钮的 cursor:pointer 不应误判为控件。
+        const pointerCursor = !!style && style.cursor === "pointer"
+          && (!parentStyle || parentStyle.cursor !== "pointer");
+        const attrNames = typeof cur.getAttributeNames === "function" ? cur.getAttributeNames() : [];
+        const inlineHandler = attrNames.some((name) => String(name).toLowerCase().startsWith("on"));
+        const hasEventHandler = inlineHandler || typeof cur.onclick === "function";
         if (isInteractive({
           tag: cur.tagName ? String(cur.tagName).toLowerCase() : "",
           role: typeof cur.getAttribute === "function" ? cur.getAttribute("role") : null,
           tabIndex: typeof cur.tabIndex === "number" ? cur.tabIndex : null,
-          contentEditable: typeof cur.isContentEditable === "boolean" ? cur.isContentEditable : (cur.getAttribute ? cur.getAttribute("contenteditable") : null),
+          // 只读显式 contenteditable 属性：宿主的后代 isContentEditable 也会是 true，
+          // 用继承值会误拒富文本编辑器目标内部的段落/span（审查 !149 P1-3）。
+          contentEditable: typeof cur.getAttribute === "function" ? cur.getAttribute("contenteditable") : null,
+          cursor: pointerCursor ? "pointer" : null,
+          draggable: typeof cur.getAttribute === "function" ? cur.getAttribute("draggable") : null,
+          hasEventHandler,
         })) return true;
+        cur = parentAcrossShadow(cur);
+        guard += 1;
+      }
+      return false;
+    };
+    const isEditable = (el) => {
+      let cur = el;
+      let guard = 0;
+      while (cur && guard < 1024) {
+        const tag = cur.tagName ? String(cur.tagName).toLowerCase() : "";
+        if (tag === "input" || tag === "textarea") return true;
+        if (typeof cur.getAttribute === "function") {
+          const ce = cur.getAttribute("contenteditable");
+          if (ce !== null && String(ce).trim().toLowerCase() !== "false") return true;
+          const role = String(cur.getAttribute("role") || "").trim().toLowerCase();
+          if (role === "textbox" || role === "searchbox") return true;
+        }
+        if (cur === node) break;
         cur = parentAcrossShadow(cur);
         guard += 1;
       }
@@ -524,14 +566,20 @@ export async function validatePlaywrightSnapshotTarget(
       const hit = deepHit(probe.x, probe.y);
       if (!hit) continue;
       if (hit === node) {
-        return { ok: true, x: probe.x, y: probe.y, hit: describe(hit), hitSensitive: hitSensitive(hit) };
+        return {
+          ok: true, x: probe.x, y: probe.y, hit: describe(hit),
+          hitSensitive: hitSensitive(hit), hitEditable: isEditable(hit),
+        };
       }
       if (isAncestorOrSelf(node, hit)) {
         if (interactiveBetween(hit)) {
           sawInteractiveDescendant = true;
           continue;
         }
-        return { ok: true, x: probe.x, y: probe.y, hit: describe(hit), hitSensitive: hitSensitive(hit) };
+        return {
+          ok: true, x: probe.x, y: probe.y, hit: describe(hit),
+          hitSensitive: hitSensitive(hit), hitEditable: isEditable(hit),
+        };
       }
       // 圆角外/边缘采样可能命中目标祖先或根元素，不算遮挡；跳过该点。
       if (isAncestorOrSelf(hit, node)) continue;
@@ -549,13 +597,14 @@ export async function validatePlaywrightSnapshotTarget(
   })()`;
   const result = await contents.executeJavaScriptInIsolatedWorld(PLAYWRIGHT_WORLD_ID, [{ code: script }]);
   if (result && typeof result === "object" && (result as { ok?: boolean }).ok === true) {
-    const ok = result as { ok: true; x: number; y: number; hit?: string; hitSensitive?: boolean };
+    const ok = result as { ok: true; x: number; y: number; hit?: string; hitSensitive?: boolean; hitEditable?: boolean };
     return {
       ok: true,
       x: ok.x,
       y: ok.y,
       hit: typeof ok.hit === "string" ? ok.hit : "<element>",
       hitSensitive: ok.hitSensitive === true,
+      hitEditable: ok.hitEditable === true,
     };
   }
   return result && typeof result === "object" ? result as SnapshotTargetValidation : { ok: false };

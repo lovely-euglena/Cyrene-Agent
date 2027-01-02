@@ -8,6 +8,7 @@
 // - reject：当前配置看不了图，reason 是面向用户的人话提示
 
 import type { VisionConfig } from "./vision-captioner";
+import { resolveTransport } from "./vendors/transport-detector";
 
 /** 图片入口来源，用于日志和针对性提示。 */
 export type ImageSource = "attachment" | "tool" | "channel" | "moments";
@@ -16,12 +17,23 @@ export type ImageSource = "attachment" | "tool" | "channel" | "moments";
 export interface ImageRouteSettings {
   /** 主模型是否多模态。undefined 按 true 处理（与旧逻辑一致）。 */
   multimodal?: boolean;
+  /** 厂商名（用于 auto/缺省时按 provider 能力解析真实 transport）。 */
+  provider?: string;
   explicitTransport?: "openai" | "anthropic" | "responses" | "auto";
   baseUrl: string;
   apiKey: string;
   model: string;
   /** 独立视觉模型配置（可选）。 */
   vision?: { baseUrl: string; apiKey: string; model: string };
+}
+
+/** 解析实际生效的 transport：显式值优先；auto/缺省按 provider 能力解析。 */
+function resolveImageTransport(settings: ImageRouteSettings): "openai" | "anthropic" | "responses" {
+  return resolveTransport({
+    baseUrl: settings.baseUrl,
+    explicitTransport: settings.explicitTransport,
+    provider: settings.provider ?? "",
+  });
 }
 
 /** 路由结果：三选一。 */
@@ -64,8 +76,9 @@ export function isDirectImageMimeSupported(mime: string): boolean {
  * - 纯文本主模型：有独立 VLM → caption，否则人话 reject
  * - 多模态 + responses：tool output 只能是纯文本，有独立 VLM → caption，否则人话 reject
  * - 多模态 + anthropic：优先独立 VLM（兼容端点不一定支持 tool_result 图片块），未配置时直发原生 Claude
- * - 多模态 + openai/auto：直发（服务端 400 时由 harness 剥图转独立 VLM 重试）
+ * - 多模态 + openai：直发（服务端 400 时由 harness 剥图转独立 VLM 重试）
  * - 多模态 + bmp/svg：直发协议不保证支持，有独立 VLM → caption，否则人话 reject
+ * transport 先按显式值解析；auto/缺省时按 provider 能力解析（与真实请求 transport 同源）。
  */
 export function resolveToolImageDelivery(
   settings: ImageRouteSettings,
@@ -82,7 +95,7 @@ export function resolveToolImageDelivery(
     };
   }
 
-  const transport = settings.explicitTransport ?? "auto";
+  const transport = resolveImageTransport(settings);
   if (transport === "responses") {
     if (independent) return { mode: "caption", config: independent };
     return {
@@ -164,7 +177,7 @@ export function resolveCaptionVisionConfig(settings: ImageRouteSettings): Captio
   }
 
   // direct：多模态主模型。OpenAI 兼容时主模型兼职看图（现状保留）
-  if (settings.explicitTransport !== "anthropic") {
+  if (resolveImageTransport(settings) !== "anthropic") {
     return { ok: true, config: { baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model } };
   }
 

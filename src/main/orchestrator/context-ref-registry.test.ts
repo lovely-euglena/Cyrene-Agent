@@ -166,6 +166,69 @@ describe("ContextRefRegistry", () => {
     })).toThrow("E_CONTEXT_REF_TOO_LARGE");
   });
 
+  it("全进程字节上限触发跨会话淘汰，且超限值给出人话错误", () => {
+    const refs = new ContextRefRegistry({
+      now: () => 100,
+      maxBytesPerConversation: 1000,
+      maxBytesTotal: 20,
+    });
+    const first = refs.issue({
+      conversationId: "c1",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      value: "aaaaaaaaaa", // JSON 12 字节
+    });
+    const second = refs.issue({
+      conversationId: "c2",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      value: "bbbbbbbbbb", // JSON 12 字节：总 24 > 20，应淘汰最旧的 c1
+    });
+    expect(() => refs.resolve(first, "c1")).toThrow("E_CONTEXT_REF_NOT_FOUND");
+    expect(refs.resolve(second, "c2")).toBe("bbbbbbbbbb");
+    expect(() => refs.issue({
+      conversationId: "c3",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      value: "x".repeat(40),
+    })).toThrow(/容量上限.*E_CONTEXT_REF_TOO_LARGE/);
+  });
+
+  it("clear 重置全进程字节计数：清理后新条目不会被旧计数提前淘汰", () => {
+    const refs = new ContextRefRegistry({
+      now: () => 100,
+      maxBytesPerConversation: 100,
+      maxBytesTotal: 20,
+    });
+    refs.issue({
+      conversationId: "c1",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      value: "aaaaaaaaaa", // 12 字节
+    });
+    refs.clear();
+    const kept = refs.issue({
+      conversationId: "c2",
+      domain: "tool-image",
+      kind: "image",
+      expiresAt: 200,
+      value: "bbbbbbbbbb", // 12 字节，重置后 total=12
+    });
+    const added = refs.issue({
+      conversationId: "c3",
+      domain: "music",
+      kind: "candidate",
+      expiresAt: 200,
+      value: "cc", // 4 字节，12+4=16 ≤ 20，不应触发淘汰
+    });
+    expect(refs.resolve(kept, "c2")).toBe("bbbbbbbbbb");
+    expect(refs.resolve(added, "c3")).toBe("cc");
+  });
+
   it("clearRun 只清理指定 run 的引用，父子 run 共用会话时互不误伤", () => {
     const refs = new ContextRefRegistry({ now: () => 100 });
     const child = refs.issue({
