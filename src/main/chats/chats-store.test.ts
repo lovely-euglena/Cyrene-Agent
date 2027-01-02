@@ -840,7 +840,6 @@ describe("chats store", () => {
     expect(store.getSessionRecord(first.id)).toMatchObject({ modelProfileId: "p-b", model: "b1" });
     expect(store.getSessionRecord(second.id)).toMatchObject({ modelProfileId: "p-c", model: "c1" });
   });
-});
 
   // !133 审查 P1-1 反例：后续认领不得覆盖已生成/自定义标题（移植上游 a65f272f）
   it("v1 标题首条判定：已生成标题与 titleIsCustom 均不被后续认领覆盖", async () => {
@@ -900,3 +899,70 @@ describe("chats store", () => {
     expect(disk.title).toBe("手动改名");
     expect(disk.titleIsCustom).toBe(true);
   });
+
+  // !133 审查复审 P1-1：v2 用 messageCount 判定首条，后续认领不得覆盖已生成/自定义标题
+  it("v2 标题首条判定：首条认领初始化；messageCount>0 后的认领不覆盖生成标题与 titleIsCustom", async () => {
+    const store = await import("./chats-store");
+    store.initialize();
+    const session = store.createSession({ title: "新任务" });
+    const file = path.join(store.getRootDir(), "sessions", `${session.id}.json`);
+    const persisted = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, any>;
+    delete persisted.messages;
+    persisted.schemaVersion = 2;
+    persisted.messageCount = 0;
+    fs.writeFileSync(file, JSON.stringify(persisted));
+
+    // 首条认领（messageCount=0）：按首条消息初始化临时标题
+    store.enqueuePendingMessage(session.id, {
+      id: "v2-first",
+      rawContent: "第一笔",
+      visibleContent: "第一笔",
+    });
+    expect(store.claimPendingMessage(session.id)).toEqual(
+      expect.objectContaining({ ok: true, claimed: true }),
+    );
+    expect(store.completePendingDispatch(session.id, "v2-first")).toEqual(
+      expect.objectContaining({ ok: true, cleared: true }),
+    );
+    let disk = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, any>;
+    expect(disk.messageCount).toBe(1);
+    expect(disk.title).toBe("第一笔");
+
+    expect(store.setGeneratedTitle(session.id, "v2-first", "第一笔的生成标题")).toBe(true);
+
+    // 第二条认领（messageCount>0 → userMessageIsFirst=false）：不得覆盖生成标题
+    store.enqueuePendingMessage(session.id, {
+      id: "v2-second",
+      rawContent: "第二笔",
+      visibleContent: "第二笔",
+    });
+    expect(store.claimPendingMessage(session.id)).toEqual(
+      expect.objectContaining({ ok: true, claimed: true }),
+    );
+    expect(store.completePendingDispatch(session.id, "v2-second")).toEqual(
+      expect.objectContaining({ ok: true, cleared: true }),
+    );
+    disk = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, any>;
+    expect(disk.messageCount).toBe(2);
+    expect(disk.title).toBe("第一笔的生成标题");
+    expect(disk.titleIsCustom).toBeFalsy();
+
+    // 手动改名（titleIsCustom=true）后：新认领恒跳过标题初始化
+    expect(store.renameSession(session.id, "手动改名")).not.toBeNull();
+    store.enqueuePendingMessage(session.id, {
+      id: "v2-third",
+      rawContent: "第三笔",
+      visibleContent: "第三笔",
+    });
+    expect(store.claimPendingMessage(session.id)).toEqual(
+      expect.objectContaining({ ok: true, claimed: true }),
+    );
+    expect(store.completePendingDispatch(session.id, "v2-third")).toEqual(
+      expect.objectContaining({ ok: true, cleared: true }),
+    );
+    disk = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, any>;
+    expect(disk.messageCount).toBe(3);
+    expect(disk.title).toBe("手动改名");
+    expect(disk.titleIsCustom).toBe(true);
+  });
+});

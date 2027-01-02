@@ -926,8 +926,8 @@ describe("ChatLoop cancel-after-response defence (!133)", () => {
     };
   }
 
-  it("streamChat 返回前 abort → 终局防线抛 E_SOUL_ONLY_CANCELLED 且不提交 assistant 历史", async () => {
-    // 清掉 skip 用例 beforeEach 遗留的 mockImplementationOnce 队列（-t 过滤时 pollution）
+  it("streamChat 返回前 abort → 请求点防线抛 E_SOUL_ONLY_CANCELLED 且不提交 assistant 历史", async () => {
+    // 清掉其他用例遗留的一次性 mock 队列（避免 -t 过滤或顺序变化时污染）
     fakeStreamChatWithSdk.mockReset();
     const controller = new AbortController();
     const sink = fakeSink();
@@ -946,6 +946,27 @@ describe("ChatLoop cancel-after-response defence (!133)", () => {
     await expect(runChatLoop(minimalOptions(controller, sink))).rejects.toThrow(
       "E_SOUL_ONLY_CANCELLED",
     );
+    expect(sink.appendAssistant).not.toHaveBeenCalled();
+  });
+
+  it("推理展示回调同步 abort → 防御性检查抛 E_SOUL_ONLY_CANCELLED 且不提交 assistant 历史", async () => {
+    fakeStreamChatWithSdk.mockReset();
+    const controller = new AbortController();
+    const sink = fakeSink();
+    fakeStreamChatWithSdk.mockImplementationOnce(async () => ({
+      assistantMessage: { role: "assistant", content: "不应被提交", thinking: "思考中" },
+      text: "不应被提交",
+      thinking: "思考中",
+      toolCalls: [],
+      finishReason: "stop",
+      raw: {},
+    }));
+    const options = minimalOptions(controller, sink);
+    options.onEvent = (event: { type: string }) => {
+      if (event.type === "reasoning_message_content") controller.abort();
+    };
+
+    await expect(runChatLoop(options)).rejects.toThrow("E_SOUL_ONLY_CANCELLED");
     expect(sink.appendAssistant).not.toHaveBeenCalled();
   });
 

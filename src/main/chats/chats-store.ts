@@ -1036,7 +1036,8 @@ export function claimPendingMessage(sessionId: string): ClaimPendingResult {
   const remaining = queue.slice(1);
   // 仅首条有效用户消息初始化临时标题；后续认领不得覆盖已生成的标题
   // （移植上游 a65f272f：v1 用首条有效用户消息判定；v2 正式历史不在 record 内，
-  //   用 messageCount 判定——认领前为 0 即首条。生成标题随后由标题服务写回。）
+  //   用 messageCount 判定——认领前为 0 即首条。该判定依赖 messageCount 与轨迹一致：
+  //   由本处 claim 自增、会话迁移与 run 终态 syncSessionStats 维护；生成标题随后由标题服务写回。）
   const userMessageIsFirst = record.schemaVersion === 2
     ? (record.messageCount ?? 0) === 0
     : !record.messages.some((message) => message.role === "user" && message.content.trim());
