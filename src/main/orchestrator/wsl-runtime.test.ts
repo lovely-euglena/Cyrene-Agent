@@ -1,6 +1,6 @@
 // WSL 运行时解析层单测：纯函数（解码/解析/路径换算/调用构造）+ 探测失败路径。
 // 不依赖本机是否安装 WSL：探测成功的编码/解析路径用 node 冒充被 spawn 的进程验证。
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -8,6 +8,7 @@ import {
   buildWslInvocation,
   classifyVersionProbe,
   decodeWslText,
+  deriveWsl1Only,
   discoverWsl,
   listWslDistroVersions,
   listWslDistros,
@@ -45,6 +46,16 @@ describe("decodeWslText", () => {
     expect(decodeWslText(Buffer.from("Ubuntu\nDebian\n", "utf8"))).toBe("Ubuntu\nDebian\n");
   });
 
+  it("无 BOM 且非 ASCII 占多数的 UTF-16LE（ja-JP 旧版报错）仍按 UTF-16LE 解码", () => {
+    const text = "コマンド ライン オプションが無効です: --version\n";
+    const buffer = Buffer.from(text, "utf16le");
+    // 真实样例中 ASCII 占比低，总 NUL 占比不足 25%；按奇数字节 NUL 分布识别
+    let zeros = 0;
+    for (const byte of buffer) if (byte === 0) zeros++;
+    expect(zeros / buffer.length).toBeLessThan(0.25);
+    expect(decodeWslText(buffer)).toBe(text);
+  });
+
   it("空缓冲返回空串", () => {
     expect(decodeWslText(Buffer.alloc(0))).toBe("");
   });
@@ -61,10 +72,13 @@ describe("classifyVersionProbe", () => {
     expect(classifyVersionProbe(-1, "WSL version: 2.1.3")).toBe("store");
   });
 
-  it("非零 + 旧内置版参数报错特征 → inbox-legacy", () => {
+  it("非零 + 旧内置版参数报错特征 → inbox-legacy（zh-CN 多写法 / en / ja-JP）", () => {
     expect(classifyVersionProbe(1, "无效的命令行选项: --version")).toBe("inbox-legacy");
+    expect(classifyVersionProbe(1, "命令行选项无效: --version")).toBe("inbox-legacy");
     expect(classifyVersionProbe(1, "命令行参数无效")).toBe("inbox-legacy");
+    expect(classifyVersionProbe(1, "无效的命令行参数: --version")).toBe("inbox-legacy");
     expect(classifyVersionProbe(1, "Invalid command line option: --version")).toBe("inbox-legacy");
+    expect(classifyVersionProbe(1, "コマンド ライン オプションが無効です: --version")).toBe("inbox-legacy");
   });
 
   it("非零 + 无版本号/旧版特征 → unknown（服务未启动/权限/损坏，不误报版本过低）", () => {
@@ -88,6 +102,11 @@ describe("probeWslVersionKind 进程级", () => {
 
   it("非零退出且 UTF-16LE stderr 报旧内置版参数错误 → inbox-legacy", async () => {
     const script = "process.stderr.write(Buffer.from('无效的命令行选项: --version\\n','utf16le')); process.exit(1)";
+    await expect(probeWslVersionKind(process.execPath, 5_000, ["-e", script])).resolves.toBe("inbox-legacy");
+  });
+
+  it("非零退出且无 BOM UTF-16LE ja-JP 旧版报错（非 ASCII 为主）→ inbox-legacy", async () => {
+    const script = "process.stderr.write(Buffer.from('コマンド ライン オプションが無効です: --version\\n','utf16le')); process.exit(1)";
     await expect(probeWslVersionKind(process.execPath, 5_000, ["-e", script])).resolves.toBe("inbox-legacy");
   });
 
@@ -244,6 +263,103 @@ describe("listWslDistros", () => {
     const distros = await listWslDistros(process.execPath, 400, ["-e", "setTimeout(() => {}, 5000)"]);
     expect(distros).toEqual([]);
     expect(Date.now() - started).toBeLessThan(4_000);
+  });
+});
+
+describe("deriveWsl1Only", () => {
+  it("全 WSL1 → true；混合 WSL2 / 空 / 仅 WSL2 → false", () => {
+    expect(deriveWsl1Only([1, 1])).toBe(true);
+    expect(deriveWsl1Only([1, 2])).toBe(false);
+    expect(deriveWsl1Only([2])).toBe(false);
+    expect(deriveWsl1Only([])).toBe(false);
+  });
+});
+
+describe("discoverWsl 缓存与探测依赖", () => {
+  beforeEach(() => {
+    resetWslDiscoveryCache();
+  });
+  afterEach(() => {
+    resetWslDiscoveryCache();
+  });
+
+  function makeDeps() {
+    return {
+      resolveExecutable: vi.fn((): string | null => "C:\\Windows\\System32\\wsl.exe"),
+      listDistros: vi.fn(async (): Promise<string[]> => ["Ubuntu"]),
+      listVersions: vi.fn(async (): Promise<Array<1 | 2>> => [1, 1]),
+      probeVersion: vi.fn(async (): Promise<"store" | "inbox-legacy" | "unknown"> => "inbox-legacy"),
+    };
+  }
+
+  it("缓存命中携带 version/wsl1Only；reset 后重新探测并更新字段", async () => {
+    const deps = makeDeps();
+    const first = await discoverWsl(5_000, deps);
+    expect(first).toEqual({
+      executable: "C:\\Windows\\System32\\wsl.exe",
+      distros: ["Ubuntu"],
+      version: "inbox-legacy",
+      wsl1Only: true,
+    });
+    const second = await discoverWsl(5_000, deps);
+    expect(second).toEqual(first);
+    expect(deps.resolveExecutable).toHaveBeenCalledTimes(2);
+    expect(deps.listDistros).toHaveBeenCalledTimes(1);
+    expect(deps.listVersions).toHaveBeenCalledTimes(1);
+    expect(deps.probeVersion).toHaveBeenCalledTimes(1);
+
+    resetWslDiscoveryCache();
+    deps.listDistros.mockResolvedValue(["Ubuntu", "Debian"]);
+    deps.listVersions.mockResolvedValue([2]);
+    deps.probeVersion.mockResolvedValue("store");
+    await expect(discoverWsl(5_000, deps)).resolves.toEqual({
+      executable: "C:\\Windows\\System32\\wsl.exe",
+      distros: ["Ubuntu", "Debian"],
+      version: "store",
+      wsl1Only: false,
+    });
+    expect(deps.listDistros).toHaveBeenCalledTimes(2);
+  });
+
+  it("reset 前已在途的旧探测完成后不回填缓存", async () => {
+    const deferred = <T,>() => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((r) => { resolve = r; });
+      return { promise, resolve };
+    };
+    const oldDistros = deferred<string[]>();
+    const oldVersions = deferred<Array<1 | 2>>();
+    const oldVersion = deferred<"store" | "inbox-legacy" | "unknown">();
+    const deps = makeDeps();
+    deps.listDistros.mockImplementationOnce(() => oldDistros.promise);
+    deps.listVersions.mockImplementationOnce(() => oldVersions.promise);
+    deps.probeVersion.mockImplementationOnce(() => oldVersion.promise);
+
+    const staleProbe = discoverWsl(5_000, deps);
+    resetWslDiscoveryCache();
+    const fresh = await discoverWsl(5_000, deps);
+    expect(fresh).toEqual({
+      executable: "C:\\Windows\\System32\\wsl.exe",
+      distros: ["Ubuntu"],
+      version: "inbox-legacy",
+      wsl1Only: true,
+    });
+
+    oldDistros.resolve(["Old"]);
+    oldVersions.resolve([2]);
+    oldVersion.resolve("store");
+    await expect(staleProbe).resolves.toEqual({
+      executable: "C:\\Windows\\System32\\wsl.exe",
+      distros: ["Old"],
+      version: "store",
+      wsl1Only: false,
+    });
+
+    // 旧探测不得覆盖 reset 后新探测写入的缓存
+    const callsBefore = deps.listDistros.mock.calls.length;
+    const cached = await discoverWsl(5_000, deps);
+    expect(cached).toEqual(fresh);
+    expect(deps.listDistros).toHaveBeenCalledTimes(callsBefore);
   });
 });
 

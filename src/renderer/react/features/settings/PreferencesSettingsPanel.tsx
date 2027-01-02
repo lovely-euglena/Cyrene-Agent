@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Modal, Radio, Spin } from "antd";
 import { FileText, Hash, Music, RefreshCw, SlidersHorizontal, Terminal } from "lucide-react";
 import {
@@ -19,6 +19,12 @@ import {
 } from "../../../../shared/style-sampling";
 import { isProactiveDeliveryTargetSelectable } from "../../../../shared/proactive-delivery";
 import type { WslVersionKind } from "../../../../shared/wsl-types";
+import {
+  emptyWslDetectionState,
+  isWslSelectDisabled,
+  resolveWslStatusKey,
+  toWslDetectionState,
+} from "./wsl-status";
 import { useTranslation } from "../../i18n";
 import { SettingsInput, SettingsSegmented, SettingsSelect, SettingsSlider, SettingsSwitch } from "../../components/ui/SettingsControls";
 import { Card } from "../../components/ui/Card";
@@ -145,6 +151,7 @@ export function PreferencesSettingsPanel() {
   const [wslVersion, setWslVersion] = useState<WslVersionKind>("unknown");
   const [wsl1Only, setWsl1Only] = useState(false);
   const [wslDetecting, setWslDetecting] = useState(false);
+  const wslDetectSeqRef = useRef(0);
   const [wslRestarting, setWslRestarting] = useState(false);
   const [wslRestartStatus, setWslRestartStatus] = useState("");
 
@@ -198,20 +205,26 @@ export function PreferencesSettingsPanel() {
   async function runWslDetect(force = false) {
     const api = window.settings;
     if (!api?.detectWsl) return;
+    // !131 P2-2：请求序号只允许最新一次探测落地，防止旧响应乱序覆盖重新检测结果。
+    const requestSeq = ++wslDetectSeqRef.current;
     setWslDetecting(true);
     try {
       const result = await api.detectWsl(force);
-      setWslExecutable(result.executable ?? null);
-      setWslDistros(Array.isArray(result.distros) ? result.distros : []);
-      setWslVersion(result.version ?? "unknown");
-      setWsl1Only(result.wsl1Only === true);
+      if (requestSeq !== wslDetectSeqRef.current) return;
+      const next = toWslDetectionState(result);
+      setWslExecutable(next.executable);
+      setWslDistros(next.distros);
+      setWslVersion(next.version);
+      setWsl1Only(next.wsl1Only);
     } catch {
-      setWslExecutable(null);
-      setWslDistros([]);
-      setWslVersion("unknown");
-      setWsl1Only(false);
+      if (requestSeq !== wslDetectSeqRef.current) return;
+      const empty = emptyWslDetectionState();
+      setWslExecutable(empty.executable);
+      setWslDistros(empty.distros);
+      setWslVersion(empty.version);
+      setWsl1Only(empty.wsl1Only);
     } finally {
-      setWslDetecting(false);
+      if (requestSeq === wslDetectSeqRef.current) setWslDetecting(false);
     }
   }
 
@@ -339,16 +352,9 @@ export function PreferencesSettingsPanel() {
   // IKKNG7：状态文案分档——未检测（安装指引）/ 无发行版（安装指引）/ 版本过低（升级
   // 指引）/ 仅 WSL1（升级 WSL2 指引）/ 正常。版本过低/仅 WSL1 只提示升级，不禁用发行版
   // 选择（旧内置版与 WSL1 发行版仍支持 `wsl -d <distro>`，禁用会回退既有能力）。
-  const wslUnavailable = wslExecutable === null || wslDistros.length === 0;
-  const wslStatus = wslExecutable === null
-    ? t("settingsPage.preferences.wslNotDetected")
-    : wslDistros.length === 0
-      ? t("settingsPage.preferences.wslNoDistro")
-      : wslVersion === "inbox-legacy"
-        ? t("settingsPage.preferences.wslOutdated")
-        : wsl1Only
-          ? t("settingsPage.preferences.wsl1Only")
-          : t("settingsPage.preferences.wslDistroDescription");
+  const wslState = { executable: wslExecutable, distros: wslDistros, version: wslVersion, wsl1Only };
+  const wslUnavailable = isWslSelectDisabled(wslState);
+  const wslStatus = t(`settingsPage.preferences.${resolveWslStatusKey(wslState)}`);
 
   return (
     <>

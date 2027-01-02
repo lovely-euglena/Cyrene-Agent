@@ -77,7 +77,14 @@ export function resolveWslExecutablePath(): string | null {
   return null;
 }
 
-/** 解码 wsl.exe 文本输出：含 UTF-16LE BOM 或大量 NUL 字节时按 UTF-16LE，否则 UTF-8。 */
+/**
+ * 解码 wsl.exe 文本输出：含 UTF-16LE BOM、或无 BOM 但 NUL 主要体现在奇数字节位置时按
+ * UTF-16LE，否则 UTF-8。
+ *
+ * 旧内置版本地化报错常以 CJK/假名为主（如 ja-JP“コマンド ライン オプションが無効です”），
+ * 无 BOM 时 NUL 占比可能低于 25%，不能只看总 NUL 比例；ASCII 字符在 UTF-16LE 中的高字节
+ * 恒为 0（位于奇数位），据此识别可覆盖非 ASCII 占多数的真实输出，同时保持普通 UTF-8 不变。
+ */
 export function decodeWslText(buffer: Buffer): string {
   if (buffer.length === 0) return "";
   if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
@@ -85,10 +92,21 @@ export function decodeWslText(buffer: Buffer): string {
   }
   const sample = Math.min(buffer.length, 512);
   let zeros = 0;
+  let evenZeros = 0;
+  let oddZeros = 0;
   for (let i = 0; i < sample; i++) {
-    if (buffer[i] === 0) zeros++;
+    if (buffer[i] !== 0) continue;
+    zeros++;
+    if (i % 2 === 0) evenZeros++;
+    else oddZeros++;
   }
-  return zeros > sample / 4 ? buffer.toString("utf16le") : buffer.toString("utf8");
+  const looksUtf16Le = sample >= 2
+    && sample % 2 === 0
+    && (
+      zeros > sample / 4
+      || (oddZeros >= 2 && oddZeros > evenZeros * 2 && oddZeros >= sample / 16)
+    );
+  return looksUtf16Le ? buffer.toString("utf16le") : buffer.toString("utf8");
 }
 
 /** 解析 `wsl -l -q` 输出为发行版名列表（去 BOM/NUL/空行/首尾空白）。 */
@@ -209,11 +227,17 @@ let discoveryCache: {
   at: number;
 } | null = null;
 
+/** 缓存代次：reset 递增，阻止 reset 前已在途的探测完成后回填旧结果（!131 P2-2）。 */
+let discoveryEpoch = 0;
+
 /** store 版 `wsl --version` 输出形如 "WSL 版本: 2.2.4.0"（本地化文案 + 三/四段版本号）。 */
 const WSL_VERSION_OUTPUT_PATTERN = /WSL[^\n]{0,24}\d+\.\d+\.\d+(\.\d+)?/;
 
-/** 旧内置版 WSL 对 `--version` 的报错特征（本地化两形态；仅此特征判 inbox-legacy）。 */
-const WSL_INLEGACY_OUTPUT_PATTERN = /无效的命令行选项|命令行参数无效|invalid command line option/i;
+/**
+ * 旧内置版 WSL 对 `--version` 的报错特征。覆盖项目支持的 zh-CN（多种旧构建写法）、
+ * en、ja-JP；未知语言/其它报错不在此列，统一落入 unknown（宁可不提示版本过低，也不误报）。
+ */
+const WSL_INLEGACY_OUTPUT_PATTERN = /无效的命令行选项|命令行选项无效|命令行参数无效|无效的命令行参数|コマンド\s*ライン\s*オプションが無効|invalid command line option/i;
 
 /**
  * 版本形态探测的纯分类逻辑（IKKNG7）：新版 WSL（Store 版）支持 `wsl --version`；
@@ -284,9 +308,33 @@ export function probeWslVersionKind(
   });
 }
 
+/** 仅安装 WSL1 发行版：有可解析版本且全部为 1；空/探测失败/含任一 WSL2 均为 false。 */
+export function deriveWsl1Only(versions: Array<1 | 2>): boolean {
+  return versions.length > 0 && versions.every((item) => item === 1);
+}
+
+/** 探测依赖注入点：仅测试使用，生产默认走真实 wsl.exe 探测。 */
+export interface WslDiscoveryDependencies {
+  resolveExecutable: () => string | null;
+  listDistros: (executable: string, timeoutMs: number) => Promise<string[]>;
+  listVersions: (executable: string, timeoutMs: number) => Promise<Array<1 | 2>>;
+  probeVersion: (executable: string, timeoutMs: number) => Promise<WslVersionKind>;
+}
+
+const defaultWslDiscoveryDependencies: WslDiscoveryDependencies = {
+  resolveExecutable: resolveWslExecutablePath,
+  listDistros: listWslDistros,
+  listVersions: listWslDistroVersions,
+  probeVersion: probeWslVersionKind,
+};
+
 /** 探测 WSL：定位 wsl.exe、枚举发行版/版本号并探测版本形态，带短 TTL 缓存。 */
-export async function discoverWsl(timeoutMs: number = WSL_PROBE_TIMEOUT_MS): Promise<WslDiscovery> {
-  const executable = resolveWslExecutablePath();
+export async function discoverWsl(
+  timeoutMs: number = WSL_PROBE_TIMEOUT_MS,
+  dependencies: Partial<WslDiscoveryDependencies> = {},
+): Promise<WslDiscovery> {
+  const deps: WslDiscoveryDependencies = { ...defaultWslDiscoveryDependencies, ...dependencies };
+  const executable = deps.resolveExecutable();
   if (!executable) return { executable: null, distros: [], version: "unknown", wsl1Only: false };
 
   const now = Date.now();
@@ -297,24 +345,29 @@ export async function discoverWsl(timeoutMs: number = WSL_PROBE_TIMEOUT_MS): Pro
   ) {
     return {
       executable,
-      distros: discoveryCache.distros,
+      distros: [...discoveryCache.distros],
       version: discoveryCache.version,
       wsl1Only: discoveryCache.wsl1Only,
     };
   }
 
+  const epoch = discoveryEpoch;
   const [distros, distroVersions, version] = await Promise.all([
-    listWslDistros(executable, timeoutMs),
-    listWslDistroVersions(executable, timeoutMs),
-    probeWslVersionKind(executable, timeoutMs),
+    deps.listDistros(executable, timeoutMs),
+    deps.listVersions(executable, timeoutMs),
+    deps.probeVersion(executable, timeoutMs),
   ]);
-  const wsl1Only = distroVersions.length > 0 && distroVersions.every((item) => item === 1);
-  discoveryCache = { executable, distros, version, wsl1Only, at: Date.now() };
+  const wsl1Only = deriveWsl1Only(distroVersions);
+  // reset 使在途旧探测失效：仍把本次结果返回给旧调用方，但不得回填已被清空/代次已变的缓存。
+  if (epoch === discoveryEpoch) {
+    discoveryCache = { executable, distros, version, wsl1Only, at: Date.now() };
+  }
   return { executable, distros, version, wsl1Only };
 }
 
-/** 清空探测缓存（设置变更/测试用）。 */
+/** 清空探测缓存并递增代次（设置变更/测试用）；在途探测完成后不会回填旧缓存。 */
 export function resetWslDiscoveryCache(): void {
+  discoveryEpoch += 1;
   discoveryCache = null;
 }
 
