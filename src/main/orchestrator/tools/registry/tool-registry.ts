@@ -15,30 +15,40 @@ import { getMusicFolders } from "../../../music/music-manager";
 const MEMORY_TOOL_IDS = new Set(["user_memory", "read_memory", "write_memory", "recall_history"]);
 const WIKI_TOOL_IDS = new Set(["wiki_search", "wiki_read_page"]);
 const KNOWLEDGE_TOOL_IDS = new Set(["knowledge_search", "knowledge_read"]);
-// 托管工具三组：未配置宿主/曲库时整组从 prompt 消失（#162 工具瘦身①）。
+// 托管工具三组：未配置宿主/曲库时从 prompt 消失（#162 工具瘦身①）。
 // 判定全部走内存（host 进程句柄 / settings 缓存），禁止在 isToolAvailable 里做 IO。
 // 已知例外（!184 P2-3 实述）：music 组经 getMusicFolders() → loadGeneralSettings()，
 // settings 缓存未预热时首次调用会读一次 app-settings.json（之后走缓存）。
 // 启动期 settings 门面先于首轮 prompt 组装加载，实际窗口极小；如需绝对零 IO，
 // 后续把 music 判定改为注入快照（与 ssh/storage 组同构）。
-const SSH_TOOL_IDS = new Set(["ssh_profiles", "ssh_profile_save", "ssh_open", "ssh_exec", "ssh_close"]);
+//
+// SSH 配置入口（ssh_profiles / ssh_profile_save）始终可见（!184 P0 复审修复）：
+// 全仓没有 SSH 设置 UI/IPC，若配置入口随宿主未运行一起隐藏，全新安装与升级历史
+// 档案场景下五个 SSH 工具永久不可达（宿主只在工具 call() 里懒启动，形成自锁）。
+// 运行类工具（ssh_open/exec/close）仍按配置态过滤，保存首个档案后恢复可见。
+const SSH_CONFIG_TOOL_IDS = new Set(["ssh_profiles", "ssh_profile_save"]);
+const SSH_RUNTIME_TOOL_IDS = new Set(["ssh_open", "ssh_exec", "ssh_close"]);
 const STORAGE_TOOL_IDS = new Set(["cloud_profiles", "cloud_profile_save", "cloud_read", "cloud_download", "cloud_upload", "cloud_manage"]);
 const MUSIC_TOOL_IDS = new Set(["music_library", "music_now_playing", "music_play", "music_manage"]);
 
-/** 托管工具"已配置"内存态（!184 P0 修复）：SSH/云存储的 profiles 落在 .NET 侧
- * DPAPI，进程内零 IO 判定拿不到列表——改由写入路径打标（工具保存成功 /
- * 设置页装配读 settings 后注入）。判定从"宿主运行态"改为"配置态 || 运行态"：
- * 原实现按 isRunning() 过滤形成死锁闭环——宿主只在 call() 懒启动，而 call()
- * 的唯一调用方是被过滤掉的工具；重启后工具永不可见（PR-Reviewer-Agent !184）。 */
+/** 托管工具"已配置"内存态（!184 P0）：SSH/云存储的 profiles 落在 .NET 侧 DPAPI，
+ * 进程内零 IO 判定拿不到列表——由共享状态机 hosted-tool-config 在以下路径同步：
+ * 工具保存/删除成功、云存储设置页 IPC 保存/删除/列表、启动装配按档案文件校准与
+ * settings 持久值恢复。判定用"配置态 || 运行态"：宿主运行态兜底同会话刚配置的场景；
+ * 持久化/删除清位避免重启后不可见或删除后粘滞（PR-Reviewer-Agent !184）。 */
 const hostedToolConfigured: { ssh: boolean; storage: boolean } = { ssh: false, storage: false };
 export function setHostedToolConfigured(patch: { ssh?: boolean; storage?: boolean }): void {
   if (patch.ssh !== undefined) hostedToolConfigured.ssh = patch.ssh;
   if (patch.storage !== undefined) hostedToolConfigured.storage = patch.storage;
 }
-/** 启动装配注入：从持久化 settings 键恢复配置态（default-dependencies 装配线调用）。 */
+export function getHostedToolConfiguredSnapshot(): { ssh: boolean; storage: boolean } {
+  return { ...hostedToolConfigured };
+}
+/** 启动装配注入：直接按持久化 settings 键赋值（!184 P1 修复：旧 OR 写法只能
+ * false→true，持久值复位 false 无法清掉内存残留，删除全部档案后跨重启粘滞）。 */
 export function restoreHostedToolConfiguredFromSettings(ssh: unknown, storage: unknown): void {
-  hostedToolConfigured.ssh = ssh === true || hostedToolConfigured.ssh;
-  hostedToolConfigured.storage = storage === true || hostedToolConfigured.storage;
+  hostedToolConfigured.ssh = ssh === true;
+  hostedToolConfigured.storage = storage === true;
 }
 
 /** 测试注入（与 memory-mode 的 setMemoryMode 同模式）：覆盖三组托管工具的
@@ -55,7 +65,9 @@ function isToolAvailable(tool: ToolDefinition): boolean {
   if (MEMORY_TOOL_IDS.has(tool.id) && !isVectorMemoryEnabled()) return false;
   if (WIKI_TOOL_IDS.has(tool.id) && !(isWikiMemoryEnabled() && canReadWikiMemory())) return false;
   if (KNOWLEDGE_TOOL_IDS.has(tool.id) && !isKnowledgeBaseAvailable()) return false;
-  if (SSH_TOOL_IDS.has(tool.id) && !((availabilityOverride?.ssh ?? false) || hostedToolConfigured.ssh || nativeSshHost.isRunning())) return false;
+  // 配置入口始终可见，不被宿主运行态/配置态过滤（否则无 UI 的 SSH 会自锁）。
+  if (SSH_CONFIG_TOOL_IDS.has(tool.id)) return true;
+  if (SSH_RUNTIME_TOOL_IDS.has(tool.id) && !((availabilityOverride?.ssh ?? false) || hostedToolConfigured.ssh || nativeSshHost.isRunning())) return false;
   if (STORAGE_TOOL_IDS.has(tool.id) && !((availabilityOverride?.storage ?? false) || hostedToolConfigured.storage || nativeStorageHost.isRunning())) return false;
   if (MUSIC_TOOL_IDS.has(tool.id) && !(availabilityOverride?.music ?? getMusicFolders().length > 0)) return false;
   return true;

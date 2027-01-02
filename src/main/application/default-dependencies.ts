@@ -84,6 +84,7 @@ import { createWikiChatSourceReader } from "../memory/wiki-source";
 import { initializeWikiMemoryScheduler, enableWikiMemoryScheduler, scheduleWikiTurn } from "../memory/wiki-memory-scheduler";
 import { loadSummaryMemoryContext } from "../memory/summary-memory-context";
 import { restoreHostedToolConfiguredFromSettings, toolRegistry } from "../orchestrator/tools/registry/tool-registry";
+import { reconcileHostedToolConfiguredFromProfileFiles } from "../orchestrator/tools/registry/hosted-tool-config";
 import { pluginPromptRegistry } from "../../plugins/prompts";
 import type { PluginManager } from "../../plugins/manager";
 import { setLive2dWindowSender } from "../orchestrator/tools/built-in-tools";
@@ -356,6 +357,9 @@ export function createDefaultApplicationDependencies(): ApplicationDependencies 
   {
     const general = loadGeneralSettings();
     restoreHostedToolConfiguredFromSettings(general.hostedToolConfigured?.ssh, general.hostedToolConfigured?.storage);
+    // !184 P0/P1：按 .NET 档案文件实际条目校准（历史档案补位 / 删除后清零），
+    // 只读计数不启动宿主；持久化差异由共享状态机写回 settings。
+    reconcileHostedToolConfiguredFromProfileFiles(app.getPath("userData"));
   }
   // Agent Runtime 早于插件管理器构造；通过窄闭包在运行期转发宿主事件，避免反转启动顺序。
   let pluginManager: PluginManager | undefined;

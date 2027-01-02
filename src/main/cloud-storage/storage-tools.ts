@@ -7,8 +7,8 @@
 //
 // 路径坐标系：所有远端 path 相对档案 rootPath（"" 或 "/" = 根）；越界由 .NET 侧拒绝。
 
-import { setHostedToolConfigured, type  ToolDefinition  } from "../orchestrator/tools/registry/tool-registry";
-import { loadGeneralSettings, saveGeneralSettings } from "../settings/settings-facade";
+import type { ToolDefinition } from "../orchestrator/tools/registry/tool-registry";
+import { syncHostedToolConfigured } from "../orchestrator/tools/registry/hosted-tool-config";
 
 export interface StorageHostCaller {
   (op: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -117,6 +117,8 @@ export function createStorageTools(call: StorageHostCaller): ToolDefinition[] {
     execute: async () => {
       try {
         const profiles = await listProfiles(call);
+        // 列表是真实档案来源：历史档案（无持久化标记）由此补位，空列表则清零。
+        syncHostedToolConfigured("storage", profiles.length > 0);
         const status = await call("status", {}, 15_000);
         return okPayload({
           profiles: profiles.map((p) => ({
@@ -206,6 +208,13 @@ export function createStorageTools(call: StorageHostCaller): ToolDefinition[] {
           if (!reference) return errorPayload(new Error("需要提供 id 或 name"));
           const profileId = await resolveProfileId(call, reference);
           await call("profiles.remove", { id: profileId }, 15_000);
+          // !184 P1：删除最后一个档案后清位并持久化 false，避免工具组跨重启粘滞。
+          try {
+            const remaining = await listProfiles(call);
+            syncHostedToolConfigured("storage", remaining.length > 0);
+          } catch {
+            /* 清点失败保留原配置态，不阻断删除结果 */
+          }
           return `已删除云存储档案：${reference}`;
         }
         if (action !== "add" && action !== "update") {
@@ -249,17 +258,8 @@ export function createStorageTools(call: StorageHostCaller): ToolDefinition[] {
           : undefined;
 
         const saved = (await call("profiles.upsert", { profile, fromSshProfile }, 20_000)) as StorageProfileView | null;
-        // !184 P0：写入成功即打配置态标（同 ssh-tools——工具组立刻可见）。
-        setHostedToolConfigured({ storage: true });
-        // 持久化（!184 跟进）：重启后装配线从 settings 恢复，避免配置态回落。
-        // 防御：settings 写入失败（如无 Electron 环境的异常场景）不阻断保存主流程。
-        try {
-          saveGeneralSettings({
-            hostedToolConfigured: { ssh: loadGeneralSettings().hostedToolConfigured?.ssh === true, storage: true },
-          });
-        } catch {
-          /* settings 层不可用时降级为仅内存态 */
-        }
+        // !184 P0/P1：写入成功即同步内存态与 settings 持久值（共享状态机字段级 patch）。
+        syncHostedToolConfigured("storage", true);
         let message = `已保存云存储档案：${saved?.name ?? nameArg ?? profile.host ?? profile.bucket}（id=${saved?.id ?? "?"}，${saved?.protocol ?? profile.protocol}）`;
 
         if (args.test === true && saved?.id) {

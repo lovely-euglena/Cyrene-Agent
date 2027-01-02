@@ -39,7 +39,7 @@ import type {
 } from "./types";
 import type { ToolOutputRef } from "./tool-output/tool-output-store";
 import { INITIAL_HARNESS_CACHE_STATE, DEFAULT_HARNESS_CONFIG } from "./types";
-import { getHarnessBuiltinToolSpecs } from "./builtin-tools";
+import { buildHarnessToolSpecs, harnessBuiltinOptionsFromInput } from "./tool-specs";
 import type { ToolDispatchContext } from "./tool-dispatcher";
 import { computeTokenBudget, compressForAgentLoop, type TokenBudget } from "./compaction";
 import { emitContextUsage, emitCacheDiagnostic } from "./harness-observability";
@@ -291,27 +291,12 @@ function createRun(input: HarnessInput): HarnessRun {
     ? deepClone(input.initialState)
     : { todoItems: [], uncertainEffects: [] };
 
-  // 构建 tools 清单：registry 注册的工具 + harness 内置工具
+  // 构建 tools 清单：registry 注册的工具 + harness 内置工具（单源构造见 tool-specs）
   const currentTools = selectRunTools(input);
-  const registryToolSpecs: ToolSpec[] = currentTools.map((t) => ({
-    name: t.id,
-    description: t.description,
-    parameters: {
-      type: "object" as const,
-      properties: t.inputSchema.properties,
-      required: t.inputSchema.required,
-    },
-  }));
-  const allToolSpecs: ToolSpec[] = [
-    ...registryToolSpecs,
-    ...getHarnessBuiltinToolSpecs({
-      includeInteractive: input.includeInteractiveTools,
-      includeTask: Boolean(input.taskExecutor),
-      includeCloseTask: Boolean(input.closeTaskExecutor),
-      openTaskCompanions: input.openTaskCompanions,
-      planState: input.planState,
-    }),
-  ];
+  const allToolSpecs: ToolSpec[] = buildHarnessToolSpecs(
+    currentTools,
+    harnessBuiltinOptionsFromInput(input),
+  );
 
   // 排他轮（ask_user / submit_plan）分发上下文：submit_plan 交卷需要会话身份
   // （conversationId / runId）驱动状态机与注意力提醒，因此 toolContext 必须在此就位
@@ -449,24 +434,10 @@ function selectRunTools(input: HarnessInput): HarnessInput["tools"] {
 
 function refreshRunTools(run: HarnessRun): void {
   const next = selectRunTools(run.input);
-  const nextSpecs: ToolSpec[] = [
-    ...next.map((tool) => ({
-      name: tool.id,
-      description: tool.description,
-      parameters: {
-        type: "object" as const,
-        properties: tool.inputSchema.properties,
-        required: tool.inputSchema.required,
-      },
-    })),
-    ...getHarnessBuiltinToolSpecs({
-      includeInteractive: run.input.includeInteractiveTools,
-      includeTask: Boolean(run.input.taskExecutor),
-      includeCloseTask: Boolean(run.input.closeTaskExecutor),
-      openTaskCompanions: run.input.openTaskCompanions,
-      planState: run.input.planState,
-    }),
-  ];
+  const nextSpecs: ToolSpec[] = buildHarnessToolSpecs(
+    next,
+    harnessBuiltinOptionsFromInput(run.input),
+  );
   const oldShape = JSON.stringify(run.allToolSpecs);
   const nextShape = JSON.stringify(nextSpecs);
   if (oldShape === nextShape) return;

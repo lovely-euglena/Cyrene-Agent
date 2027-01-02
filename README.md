@@ -66,6 +66,7 @@
 - **用户指南**：[docs/user-guide/](./docs/user-guide/)（飞书 / Learn / NapCat / QQ 官方机器人）
 - **插件开发**：[教程](./docs/plugins/plugin-dev-guide.md) ・ [API 规范](./docs/plugins/plugin-authoring.md) ・ [.NET 轨](./docs/plugins/dotnet-plugins.md)
 - **贡献指南**：[.github/CONTRIBUTING.md](./.github/CONTRIBUTING.md)（核心模块先开 Issue 讨论）・ **审查规则**：[docs/pr-review-rules.md](./docs/pr-review-rules.md)
+- **工具区 Token 基线**：[docs/tool-token-baseline.md](./docs/tool-token-baseline.md)
 
 ---
 

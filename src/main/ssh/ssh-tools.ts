@@ -4,8 +4,8 @@
 // 这里只负责：参数校验/档案名解析 → JSON 行调用 → 结果透传。
 // 密码只经由 profiles.upsert 写入 .NET 侧（DPAPI 加密落盘），本层不持久化任何凭据。
 
-import { setHostedToolConfigured, type ToolDefinition } from "../orchestrator/tools/registry/tool-registry";
-import { loadGeneralSettings, saveGeneralSettings } from "../settings/settings-facade";
+import type { ToolDefinition } from "../orchestrator/tools/registry/tool-registry";
+import { syncHostedToolConfigured } from "../orchestrator/tools/registry/hosted-tool-config";
 
 export interface SshHostCaller {
   (op: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -77,6 +77,8 @@ export function createSshTools(call: SshHostCaller): ToolDefinition[] {
     execute: async () => {
       try {
         const profiles = await listProfiles(call);
+        // 列表是真实档案来源：历史档案（无持久化标记）由此补位，空列表则清零。
+        syncHostedToolConfigured("ssh", profiles.length > 0);
         const status = await call("status", {}, 15_000);
         return JSON.stringify({
           profiles: profiles.map((p) => ({
@@ -140,6 +142,13 @@ export function createSshTools(call: SshHostCaller): ToolDefinition[] {
           if (!reference) return "删除失败：需要提供 id 或 name";
           const profileId = await resolveProfileId(call, reference);
           await call("profiles.remove", { id: profileId }, 15_000);
+          // !184 P1：删除最后一个档案后清位并持久化 false，避免运行类工具跨重启粘滞。
+          try {
+            const remaining = await listProfiles(call);
+            syncHostedToolConfigured("ssh", remaining.length > 0);
+          } catch {
+            /* 清点失败保留原配置态，不阻断删除结果 */
+          }
           return `已删除 SSH 档案：${reference}`;
         }
         if (action !== "add" && action !== "update") {
@@ -166,17 +175,8 @@ export function createSshTools(call: SshHostCaller): ToolDefinition[] {
         if (typeof args.password === "string" && args.password) profile.password = args.password;
         if (typeof args.passphrase === "string" && args.passphrase) profile.passphrase = args.passphrase;
         const saved = (await call("profiles.upsert", { profile }, 15_000)) as SshProfileView | null;
-        // !184 P0：写入成功即打配置态标——工具组立刻对模型可见（不依赖宿主运行态）。
-        setHostedToolConfigured({ ssh: true });
-        // 持久化（!184 跟进）：重启后装配线从 settings 恢复，避免配置态回落。
-        // 防御：settings 写入失败（如无 Electron 环境的异常场景）不阻断保存主流程。
-        try {
-          saveGeneralSettings({
-            hostedToolConfigured: { ssh: true, storage: loadGeneralSettings().hostedToolConfigured?.storage === true },
-          });
-        } catch {
-          /* settings 层不可用时降级为仅内存态 */
-        }
+        // !184 P0/P1：写入成功即同步内存态与 settings 持久值（共享状态机字段级 patch）。
+        syncHostedToolConfigured("ssh", true);
         return `已保存 SSH 档案：${saved?.name ?? host}（id=${saved?.id ?? "?"}，${host}:${profile.port}，${profile.authType}）`;
       } catch (error) {
         return `保存失败：${errorMessage(error)}`;

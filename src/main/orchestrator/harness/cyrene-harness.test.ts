@@ -68,9 +68,10 @@ import type { ToolDispatchResult } from "./tool-dispatcher";
 import type { HarnessCacheDiagnostic, HarnessCheckpoint, HarnessEvent, HarnessInput, HarnessToolFinishedEvent, HarnessToolLifecycleEvent, RunAdjustmentMessage } from "./types";
 import type { ChatMessage, ChatResponse, ToolCall } from "../vendors/types";
 import type { ToolDefinition } from "../tools/registry/tool-registry";
-import { projectCacheRelevantChatRequest } from "../prompt-layers";
+import { normalizeToolSpecsForCache, projectCacheRelevantChatRequest } from "../prompt-layers";
 import type { TranscriptSink } from "../transcript-sink";
 import { parseToolCallArgs, toolCallFingerprint } from "./types";
+import { buildHarnessToolSpecs, harnessBuiltinOptionsFromInput } from "./tool-specs";
 
 const mockedDispatch = vi.mocked(dispatchToolCall);
 
@@ -246,6 +247,32 @@ describe("CyreneHarness completion", () => {
     expect(fakeStreamChatWithSdk).toHaveBeenCalledWith(expect.objectContaining({
       request: expect.objectContaining({ stream: true, tools: expect.any(Array) }),
     }));
+  });
+
+  it("发给模型的 allToolSpecs 与 tool-token 测量共用单源构造（含 harness 内置工具）", async () => {
+    fakeStreamChatWithSdk.mockResolvedValueOnce(assistantResponse({ text: "ok" }));
+    const tool = mutationTool();
+    const input = {
+      systemPrompt: "you are a test agent",
+      messages: [{ role: "user" as const, content: "hi" }],
+      tools: [tool],
+      vendorConfig,
+    };
+    await runCyreneHarness(input);
+    const request = fakeStreamChatWithSdk.mock.calls[0][0].request as { tools: unknown };
+    // callLLM 会按 cache 规范化（排序 + 键稳定），比较前走同一规范化；
+    // 构造源与 tool-token 测量共用 buildHarnessToolSpecs。
+    const expectedSpecs = normalizeToolSpecsForCache(
+      buildHarnessToolSpecs([tool], harnessBuiltinOptionsFromInput(input)),
+    );
+    expect(request.tools).toEqual(expectedSpecs);
+    expect((request.tools as Array<{ name: string }>).map((spec) => spec.name)).toEqual([
+      "ask_user",
+      "confirm_uncertain_effect",
+      "read_tool_result",
+      "update_todo",
+      "write_file",
+    ]);
   });
 
   it("OpenAI 协议请求不再携带固定 maxTokens（避免思维链被 8192 预算截断）", async () => {
