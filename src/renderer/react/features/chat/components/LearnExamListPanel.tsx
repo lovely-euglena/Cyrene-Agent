@@ -31,17 +31,20 @@ export function LearnExamListPanel({ sessionId }: Props) {
   const [open, setOpen] = useState(false);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
+  const requestSeqRef = useRef(0);
 
   const refresh = useCallback(async (conversationId: string | undefined) => {
     const api = learnExamApi();
     if (!conversationId || !api) return;
+    const seq = ++requestSeqRef.current;
+    const isLatest = () => sessionIdRef.current === conversationId && requestSeqRef.current === seq;
     try {
       const next = await api.listByConversation(conversationId);
-      if (sessionIdRef.current !== conversationId) return; // 会话已切走，丢弃过期结果
+      if (!isLatest()) return; // 会话已切走或同会话有更新请求，丢弃过期结果
       setExams([...next].sort((a, b) => b.updatedAt - a.updatedAt));
       setLoadError(null);
     } catch (error) {
-      if (sessionIdRef.current !== conversationId) return;
+      if (!isLatest()) return;
       console.warn("[learn-exam] 拉取本会话试卷失败", conversationId, error);
       setExams(null);
       setLoadError("试卷列表加载失败，请稍后重试。");
@@ -97,7 +100,16 @@ export function LearnExamListPanel({ sessionId }: Props) {
       </button>
       {open && (
         loadError ? (
-          <div className="learn-exam-list__empty">{loadError}</div>
+          <div className="learn-exam-list__empty learn-exam-list__error">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              className="learn-exam-list__retry"
+              onClick={() => void refresh(sessionId)}
+            >
+              重试
+            </button>
+          </div>
         ) : list.length === 0 ? (
           <div className="learn-exam-list__empty">本会话暂无试卷，出题完成后会出现在这里。</div>
         ) : (

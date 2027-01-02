@@ -265,6 +265,58 @@ describe("LearnExamListPanel", () => {
     expect(warn).toHaveBeenCalledWith("[learn-exam] 拉取本会话试卷失败", "s1", expect.any(Error));
   });
 
+  it("拉取失败后点击重试按钮重新拉取并恢复列表", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const exam = makeExam({ examId: "e1", title: "重试后试卷", updatedAt: 200 });
+    const { list } = setupApi(async () => {
+      throw new Error("boom");
+    });
+
+    await mount("s1");
+    await click(toggle()!);
+    const retry = host.querySelector<HTMLButtonElement>(".learn-exam-list__retry");
+    expect(retry).not.toBeNull();
+
+    list.mockResolvedValueOnce([exam]);
+    await click(retry!);
+
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenLastCalledWith("s1");
+    expect(host.textContent).toContain("重试后试卷");
+    expect(host.textContent).not.toContain("试卷列表加载失败");
+  });
+
+  it("同会话并发刷新时旧请求晚返回不覆盖新结果", async () => {
+    const older = makeExam({ examId: "e1", title: "旧状态", status: "draft", updatedAt: 100 });
+    const newer = makeExam({ examId: "e1", title: "新状态", status: "graded", updatedAt: 200 });
+    let resolveFirst!: (value: LearnExamView[]) => void;
+    let calls = 0;
+    const { emitCreated } = setupApi(() => {
+      calls += 1;
+      if (calls === 1) return new Promise<LearnExamView[]>((resolve) => { resolveFirst = resolve; });
+      return Promise.resolve([newer]);
+    });
+
+    await mount("s1");
+    expect(toggle()).toBeNull();
+
+    await act(async () => {
+      emitCreated({ conversationId: "s1", examId: "e1" });
+      await flush();
+    });
+    expect(toggle()).not.toBeNull();
+
+    await act(async () => {
+      resolveFirst([older]);
+      await flush();
+    });
+    await click(toggle()!);
+
+    expect(host.textContent).toContain("新状态");
+    expect(host.textContent).not.toContain("旧状态");
+    expect(host.querySelector(".learn-exam-list__badge")?.textContent).toBe("已批改");
+  });
+
   it("点击打开失败或异常时输出告警", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const exam = makeExam({ examId: "e1", title: "待打开试卷", conversationId: "s1" });

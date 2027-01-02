@@ -95,3 +95,22 @@
   font-size: 12px;
   opacity: 0.85;
 }
+
+.learn-exam-list__error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.learn-exam-list__retry {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--rb-border-subtle, rgba(127, 127, 127, 0.3));
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--rb-text-secondary, inherit);
+  font: 500 11.5px/1.5 var(--rb-font-sans, sans-serif);
+}
+
+.learn-exam-list__retry:hover { background: var(--rb-surface-hover, rgba(127, 127, 127, 0.12)); }
