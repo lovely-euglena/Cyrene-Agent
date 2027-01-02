@@ -115,9 +115,12 @@ export function createResponsesTrace(traceId: string) {
     },
 
     failure(error: unknown, snapshot: StreamAccumulatorSnapshot) {
+      // 供应商/SDK 错误消息可能回显请求片段，trace 只记录元数据与长度，不输出原始正文。
+      const message = error instanceof Error ? error.message : String(error);
       write("error", {
         code: stringValue(record(error)?.code),
-        message: error instanceof Error ? error.message : String(error),
+        name: error instanceof Error ? error.name : undefined,
+        messageChars: message.length,
         toolCalls: parsedCalls(snapshot),
       });
     },
