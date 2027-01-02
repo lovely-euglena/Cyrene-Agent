@@ -33,6 +33,17 @@ describe("ChatPage 轨迹回退派发（CTA Phase 1）", () => {
   });
 });
 
+describe("ChatPage 自动开卷失败告警", () => {
+  it("openExam 返回 false 或抛异常时输出 console.warn 并指向本会话试卷列表", () => {
+    expect(chatPageSource).toMatch(
+      /openExam\(event\.examId,\s*event\.conversationId\)[\s\S]{0,300}?if \(!opened\) console\.warn\([^\n]*本会话试卷/,
+    );
+    expect(chatPageSource).toMatch(
+      /\.catch\(\(error\) => console\.warn\("\[learn-exam\] 自动开卷异常",\s*event\.examId,\s*error\)\)/,
+    );
+  });
+});
+
 describe("ChatPage 上下文压缩呼吸条接线", () => {
   it("订阅主进程推送的压缩阶段，并与手动压缩共用同一条尾部呼吸提示", () => {
     // 自动压缩发生在 run 开始前的主进程侧，渲染端没有 AG-UI 事件可听，只能订阅 IPC 推送
