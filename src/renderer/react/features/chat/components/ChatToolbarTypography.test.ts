@@ -20,6 +20,12 @@ describe("chat toolbar typography", () => {
     const toolbar = document.createElement("button");
     toolbar.className = "cy-composer__footer-button";
     shell.append(toolbar);
+    const modelButton = document.createElement("button");
+    modelButton.className = "cy-composer__agent-button cy-model-selector cy-model-selector--model";
+    const modelCode = document.createElement("code");
+    modelCode.textContent = "glm-x";
+    modelButton.append(modelCode);
+    shell.append(modelButton);
     document.body.append(shell);
 
     // 排版重构后字号由场景规则声明：AI 回复正文走 --cy-msg-* 变量，
@@ -32,10 +38,15 @@ describe("chat toolbar typography", () => {
     document.body.append(assistantBody);
 
     const toolbarStyle = getComputedStyle(toolbar);
+    const modelCodeStyle = getComputedStyle(modelCode);
     const markdownStyle = getComputedStyle(markdown);
     expect(toolbarStyle.fontSize).toBe("13px");
     expect(toolbarStyle.fontWeight).toBe("500");
     expect(toolbarStyle.color).toBe("var(--rb-text-primary)");
+    // IKKNG8：模型选择触发按钮和相邻工具栏文字保持同一字体栈/字号/字重
+    expect(modelCodeStyle.fontFamily).toBe(toolbarStyle.fontFamily);
+    expect(modelCodeStyle.fontSize).toBe(toolbarStyle.fontSize);
+    expect(modelCodeStyle.fontWeight).toBe(toolbarStyle.fontWeight);
     // jsdom 不解析 CSS 变量，getComputedStyle 返回原始声明；
     // 断言变量写法本身即验证「默认 15px 且可被设置页覆盖」的机制
     expect(markdownStyle.fontSize).toBe("var(--cy-msg-size, 15px)");

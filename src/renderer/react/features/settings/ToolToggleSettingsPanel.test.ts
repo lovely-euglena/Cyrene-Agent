@@ -99,4 +99,20 @@ describe("ToolToggleSettingsPanel 排序快照", () => {
     const remounted = await renderPanel();
     expect(rowNames(remounted)).toEqual(["Alpha", "Beta", "Zeta"]);
   });
+
+  it("切换模式时按当前模式开关状态重算快照", async () => {
+    installSettings({
+      alpha: { code: false, work: true },
+      beta: { code: true, work: true },
+      zeta: { code: true, work: false },
+    });
+    const host = await renderPanel();
+    expect(rowNames(host)).toEqual(["Beta", "Zeta", "Alpha"]);
+
+    const workTab = Array.from(host.querySelectorAll<HTMLButtonElement>(".tool-panel__tab"))
+      .find((button) => button.textContent?.trim() === "Work");
+    if (!workTab) throw new Error("Work tab not found");
+    await act(async () => { workTab.click(); });
+    expect(rowNames(host)).toEqual(["Alpha", "Beta", "Zeta"]);
+  });
 });

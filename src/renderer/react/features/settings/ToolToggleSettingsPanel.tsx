@@ -3,7 +3,7 @@ import { Card } from "../../components/ui/Card";
 // 职责：各模式（Work/Code/Learn/Chat）下的工具可见性开关 + Chat 工具增强总开关；
 // 与「工具配置」页（参数/密钥/权限配置）职责互补，这边只管开关。
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeftRight,
@@ -151,6 +151,19 @@ function isToolOnInMode(tool: ToolCatalogItem, mode: ToolMode, overrides: Overri
   return isVisibleForMode(tool, mode, overrides);
 }
 
+/** IKJUG8：按当前模式开关状态生成列表快照顺序（开启优先，其次 id 字母序）。 */
+function buildToolOrder(tools: ToolCatalogItem[], mode: ToolMode, overrides: Overrides): string[] {
+  return tools
+    .filter((tool) => !tool.deprecated && tool.enabled)
+    .sort((a, b) => {
+      const aOn = isToolOnInMode(a, mode, overrides);
+      const bOn = isToolOnInMode(b, mode, overrides);
+      if (aOn !== bOn) return aOn ? -1 : 1;
+      return a.id.localeCompare(b.id);
+    })
+    .map((tool) => tool.id);
+}
+
 export function ToolToggleSettingsPanel() {
   const { t } = useTranslation();
   const [tools, setTools] = useState<ToolCatalogItem[]>([]);
@@ -162,11 +175,6 @@ export function ToolToggleSettingsPanel() {
   const [chatToolsEnabled, setChatToolsEnabled] = useState(false);
   // IKJUG8：进入页面/切换模式时冻结的列表顺序快照（开启优先 + id 字母序）。
   const [orderSnapshot, setOrderSnapshot] = useState<string[]>([]);
-  // 关总开关时若停在 Chat tab，回退到 Code（避免 tab 悬空）。
-  const tabRef = useRef<TabKey>("code");
-  tabRef.current = tab;
-  const overridesRef = useRef<Overrides>(overrides);
-  overridesRef.current = overrides;
 
   useEffect(() => {
     let cancelled = false;
@@ -178,8 +186,12 @@ export function ToolToggleSettingsPanel() {
     ])
       .then(([catalog, ov, general]) => {
         if (cancelled) return;
-        setTools(catalog as ToolCatalogItem[]);
-        setOverrides(ov as Overrides);
+        const loadedCatalog = catalog as ToolCatalogItem[];
+        const loadedOverrides = ov as Overrides;
+        setTools(loadedCatalog);
+        setOverrides(loadedOverrides);
+        // 与 loading=false 同批提交首帧快照，避免渲染后才补算导致的一帧旧顺序/闪动（!131 P2-3）。
+        setOrderSnapshot(buildToolOrder(loadedCatalog, "code", loadedOverrides));
         setChatToolsEnabled((general as { chatToolsEnabled?: boolean }).chatToolsEnabled === true);
       })
       .catch((err) => console.warn("[ToolToggleSettingsPanel] load failed:", err))
@@ -220,31 +232,28 @@ export function ToolToggleSettingsPanel() {
     void window.settings
       ?.saveGeneral?.(payload)
       ?.catch((err) => console.warn("[ToolToggleSettingsPanel] save general failed:", err));
-    if (next) setTab("chat");
-    else if (tabRef.current === "chat") setTab("code");
-  }, [overrides, tools]);
+    if (next) {
+      setTab("chat");
+      setOrderSnapshot(buildToolOrder(tools, "chat", nextOverrides));
+    } else if (tab === "chat") {
+      // 关总开关时若停在 Chat tab，回退到 Code（避免 tab 悬空）。
+      setTab("code");
+      setOrderSnapshot(buildToolOrder(tools, "code", nextOverrides));
+    }
+  }, [overrides, tab, tools]);
 
   const TABS = useMemo(
     () => (chatToolsEnabled ? [...BASE_TABS, { key: "chat" as TabKey, label: "Chat" }] : BASE_TABS),
     [chatToolsEnabled],
   );
 
-  // IKJUG8：仅在进入页面、工具目录加载完成或切换模式时按当前开关状态排序一次；
-  // 之后切换开关只更新 overrides，不重算快照，列表位置保持稳定（不立即重排跳动）。
-  // 下次重新进入设置页/切换模式会重新计算快照（开启优先，其次 id 字母序）。
-  useEffect(() => {
-    if (loading) return;
-    const ordered = tools
-      .filter((tool) => !tool.deprecated && tool.enabled)
-      .sort((a, b) => {
-        const aOn = isToolOnInMode(a, tab, overridesRef.current);
-        const bOn = isToolOnInMode(b, tab, overridesRef.current);
-        if (aOn !== bOn) return aOn ? -1 : 1;
-        return a.id.localeCompare(b.id);
-      })
-      .map((tool) => tool.id);
-    setOrderSnapshot(ordered);
-  }, [tab, loading, tools]);
+  // IKJUG8：仅在切换模式时按当前开关状态重算快照；切换开关只更新 overrides，不重排列表。
+  // 进入页面/目录加载完成时已在上方与 tools/overrides 同批计算，避免首帧旧顺序。
+  const changeTab = useCallback((nextTab: TabKey) => {
+    if (nextTab === tab) return;
+    setTab(nextTab);
+    setOrderSnapshot(buildToolOrder(tools, nextTab, overrides));
+  }, [overrides, tab, tools]);
 
   const visibleTools = useMemo(() => {
     const kw = filter.trim().toLowerCase();
@@ -310,7 +319,7 @@ export function ToolToggleSettingsPanel() {
               key={tabItem.key}
               type="button"
               className={"tool-panel__tab" + (tab === tabItem.key ? " is-active" : "")}
-              onClick={() => setTab(tabItem.key)}
+              onClick={() => changeTab(tabItem.key)}
             >
               {tabItem.label}
             </button>
