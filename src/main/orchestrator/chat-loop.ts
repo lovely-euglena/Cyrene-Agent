@@ -374,6 +374,8 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<AgentLoopRe
     }
 
     const response = result.response;
+    // 已取消的请求不得提交 assistant 历史（移植上游 aca21531）。
+    if (options.signal?.aborted) throw new Error("E_SOUL_ONLY_CANCELLED");
 
     if (result.needsReveal && response.thinking) {
       startReasoning();
@@ -389,6 +391,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<AgentLoopRe
     if (response.usage) {
       usageRecorder(response.usage.input, response.usage.output, 1, response.usage.cachedInput, response.usage.cacheCreation);
     }
+    // 同一同步段内的防御性重复检查：本仓库在首处检查之后到 appendAssistant 前没有
+    // await 挂起点（无上游 persistGeneratedImages 步骤），仅覆盖 onEvent 回调同步触发
+    // abort 的情况，避免提交已取消请求的 assistant 历史。
+    if (options.signal?.aborted) throw new Error("E_SOUL_ONLY_CANCELLED");
     const reply = stripLeakedChatTimeContext(stripToolProtocol(response.text))
       || "刚才没有生成正常回复，请再试一次。";
     // 权威轨迹：归一化后的可见回复作为 canonical assistant 提交。
