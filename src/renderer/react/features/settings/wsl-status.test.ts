@@ -18,7 +18,9 @@ function state(overrides: Partial<WslDetectionState> = {}): WslDetectionState {
 }
 
 describe("wsl-status 五态选择", () => {
-  it("未检测 / 无发行版 / 版本过低 / 仅 WSL1 / 正常", () => {
+  it("检测中优先于初始空态；随后五态：未检测 / 无发行版 / 版本过低 / 仅 WSL1 / 正常", () => {
+    expect(resolveWslStatusKey(emptyWslDetectionState(), true)).toBe("wslDetecting");
+    expect(resolveWslStatusKey(state(), true)).toBe("wslDetecting");
     expect(resolveWslStatusKey(state({ executable: null }))).toBe("wslNotDetected");
     expect(resolveWslStatusKey(state({ distros: [] }))).toBe("wslNoDistro");
     expect(resolveWslStatusKey(state({ version: "inbox-legacy", wsl1Only: true }))).toBe("wslOutdated");

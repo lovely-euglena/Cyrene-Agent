@@ -61,6 +61,17 @@ describe("decodeWslText", () => {
     expect(decodeWslText(buffer)).toBe("WSL");
   });
 
+  it("奇数长度、低 NUL 占比的无 BOM UTF-16LE ja-JP 旧版报错仍按 UTF-16LE 解码", () => {
+    const text = "コマンド ライン オプションが無効です: --version";
+    const full = Buffer.from(text, "utf16le");
+    const buffer = full.subarray(0, full.length - 1); // 奇数长度截断
+    let zeros = 0;
+    for (const byte of buffer) if (byte === 0) zeros++;
+    expect(buffer.length % 2).toBe(1);
+    expect(zeros / buffer.length).toBeLessThan(0.25);
+    expect(decodeWslText(buffer)).toBe(text.slice(0, -1));
+  });
+
   it("空缓冲返回空串", () => {
     expect(decodeWslText(Buffer.alloc(0))).toBe("");
   });
@@ -324,6 +335,16 @@ describe("discoverWsl 缓存与探测依赖", () => {
       wsl1Only: false,
     });
     expect(deps.listDistros).toHaveBeenCalledTimes(2);
+  });
+
+  it("未命中缓存的返回值 distros 为独立拷贝，修改结果不污染缓存", async () => {
+    const deps = makeDeps();
+    const first = await discoverWsl(5_000, deps);
+    expect(first.distros).toEqual(["Ubuntu"]);
+    first.distros.push("Mutated");
+    const second = await discoverWsl(5_000, deps);
+    expect(second.distros).toEqual(["Ubuntu"]);
+    expect(deps.listDistros).toHaveBeenCalledTimes(1);
   });
 
   it("reset 前已在途的旧探测完成后不回填缓存", async () => {

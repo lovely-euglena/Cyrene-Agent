@@ -30,7 +30,7 @@ describe("handleWslDetect", () => {
     expect(discover).toHaveBeenCalledTimes(1);
   });
 
-  it("缺失字段时 discover 原样传给调用方（由渲染层归一化）", async () => {
+  it("未检测态字段原样投影给调用方（缺失/非法字段归一化由渲染层 toWslDetectionState 覆盖）", async () => {
     const discover = vi.fn(async () => ({
       executable: null,
       distros: [],

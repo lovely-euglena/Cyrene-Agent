@@ -100,9 +100,12 @@ export function decodeWslText(buffer: Buffer): string {
     if (i % 2 === 0) evenZeros++;
     else oddZeros++;
   }
+  // 判据一：总 NUL 占比 > 25%（典型 ASCII 占优的 UTF-16LE）。
+  // 判据二：奇数位 NUL 明显多于偶数位（>= 采样 1/16，且 > 偶数位 2 倍），用于非 ASCII
+  // 占多数、总 NUL 占比低于 25% 的无 BOM UTF-16LE；采样窗口最多前 512 字节。
+  // 奇长度缓冲末尾孤立字节保持其整数下标的奇偶性，无需再按 sample 偶数门控。
   const looksUtf16Le = zeros > sample / 4
     || (sample >= 2
-      && sample % 2 === 0
       && oddZeros >= 2
       && oddZeros > evenZeros * 2
       && oddZeros >= sample / 16);
@@ -360,9 +363,10 @@ export async function discoverWsl(
   const wsl1Only = deriveWsl1Only(distroVersions);
   // reset 使在途旧探测失效：仍把本次结果返回给旧调用方，但不得回填已被清空/代次已变的缓存。
   if (epoch === discoveryEpoch) {
-    discoveryCache = { executable, distros, version, wsl1Only, at: Date.now() };
+    discoveryCache = { executable, distros: [...distros], version, wsl1Only, at: Date.now() };
   }
-  return { executable, distros, version, wsl1Only };
+  // 与缓存命中分支一致返回 distros 拷贝，避免调用方原地修改污染缓存。
+  return { executable, distros: [...distros], version, wsl1Only };
 }
 
 /** 清空探测缓存并递增代次（设置变更/测试用）；在途探测完成后不会回填旧缓存。 */

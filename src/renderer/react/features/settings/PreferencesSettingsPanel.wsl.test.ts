@@ -119,6 +119,27 @@ describe("PreferencesSettingsPanel WSL 检测", () => {
     });
   }
 
+  it("首次探测未完成时显示检测中过渡态，不提前显示未检测安装指引", async () => {
+    const pending = deferred<WslDiscoveryResult>();
+    const settings = installSettings(() => pending.promise);
+    const host = await renderPanel();
+    expect(settings.detectWsl).toHaveBeenCalledWith(false);
+    expect(wslStatusKey(host)).toBe("settingsPage.preferences.wslDetecting");
+    expect(wslSelect(host)?.disabled).toBe(true);
+
+    await act(async () => {
+      pending.resolve({
+        executable: "C:\\wsl.exe",
+        distros: ["Ubuntu"],
+        version: "store",
+        wsl1Only: false,
+      });
+      await flush();
+    });
+    expect(wslStatusKey(host)).toBe("settingsPage.preferences.wslDistroDescription");
+    expect(wslSelect(host)?.disabled).toBe(false);
+  });
+
   it("重新检测按钮传 force=true，异常时重置为未检测并禁用下拉", async () => {
     const settings = installSettings(async () => ({
       executable: "C:\\wsl.exe",

@@ -8,6 +8,7 @@ export interface WslDetectionState {
 }
 
 export type WslStatusKey =
+  | "wslDetecting"
   | "wslNotDetected"
   | "wslNoDistro"
   | "wslOutdated"
@@ -32,9 +33,11 @@ export function toWslDetectionState(result: Partial<WslDiscoveryResult> | null |
 
 /**
  * 设置页 WSL 状态文案分档（IKKNG7）：
- * 未检测（安装指引）→ 无发行版（安装指引）→ 版本过低（升级指引）→ 仅 WSL1（升级 WSL2 指引）→ 正常。
+ * 检测中 → 未检测（安装指引）→ 无发行版（安装指引）→ 版本过低（升级指引）→ 仅 WSL1（升级 WSL2 指引）→ 正常。
+ * 检测进行中优先返回过渡态，避免首次探测未返回时把初始空态误报为“未检测到 WSL”。
  */
-export function resolveWslStatusKey(state: WslDetectionState): WslStatusKey {
+export function resolveWslStatusKey(state: WslDetectionState, detecting = false): WslStatusKey {
+  if (detecting) return "wslDetecting";
   if (state.executable === null) return "wslNotDetected";
   if (state.distros.length === 0) return "wslNoDistro";
   if (state.version === "inbox-legacy") return "wslOutdated";

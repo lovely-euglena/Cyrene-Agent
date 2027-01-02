@@ -67,6 +67,16 @@ function switchFor(host: ParentNode, name: string): HTMLButtonElement {
   return button;
 }
 
+function masterPill(host: ParentNode): HTMLButtonElement {
+  const button = host.querySelector<HTMLButtonElement>(".tool-panel__master-pill");
+  if (!button) throw new Error("master pill not found");
+  return button;
+}
+
+function activeTabLabel(host: ParentNode): string {
+  return host.querySelector<HTMLButtonElement>(".tool-panel__tab.is-active")?.textContent?.trim() ?? "";
+}
+
 afterEach(async () => {
   await act(async () => { for (const root of roots) root.unmount(); });
   roots.length = 0;
@@ -98,6 +108,32 @@ describe("ToolToggleSettingsPanel 排序快照", () => {
     document.body.innerHTML = "";
     const remounted = await renderPanel();
     expect(rowNames(remounted)).toEqual(["Alpha", "Beta", "Zeta"]);
+  });
+
+  it("聊天总开关开启时进入 Chat 按 chat 规则排序，关闭时回退 Code 按 code 规则重排", async () => {
+    // Code：alpha/beta 开启（Alpha, Beta, Zeta）；Chat：仅 zeta 开启（Zeta, Alpha, Beta）
+    const { settings } = installSettings({
+      alpha: { code: true, chat: false },
+      beta: { code: true, chat: false },
+      zeta: { code: false, chat: true },
+    });
+    const host = await renderPanel();
+    expect(activeTabLabel(host)).toBe("Code");
+    expect(rowNames(host)).toEqual(["Alpha", "Beta", "Zeta"]);
+
+    // 开启总开关：切到 Chat 并按 chat 开关规则生成新快照
+    await act(async () => { masterPill(host).click(); });
+    expect(activeTabLabel(host)).toBe("Chat");
+    expect(masterPill(host).getAttribute("aria-checked")).toBe("true");
+    expect(rowNames(host)).toEqual(["Zeta", "Alpha", "Beta"]);
+    expect(settings.saveGeneral).toHaveBeenLastCalledWith({ chatToolsEnabled: true });
+
+    // 关闭总开关：停在 Chat 时回退 Code，并按 code 开关规则重算快照
+    await act(async () => { masterPill(host).click(); });
+    expect(activeTabLabel(host)).toBe("Code");
+    expect(masterPill(host).getAttribute("aria-checked")).toBe("false");
+    expect(rowNames(host)).toEqual(["Alpha", "Beta", "Zeta"]);
+    expect(settings.saveGeneral).toHaveBeenLastCalledWith({ chatToolsEnabled: false });
   });
 
   it("加载完成前切换模式时，加载完成后按当前模式排序", async () => {

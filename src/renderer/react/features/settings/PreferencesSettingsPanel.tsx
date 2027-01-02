@@ -354,7 +354,7 @@ export function PreferencesSettingsPanel() {
   // 选择（旧内置版与 WSL1 发行版仍支持 `wsl -d <distro>`，禁用会回退既有能力）。
   const wslState = { executable: wslExecutable, distros: wslDistros, version: wslVersion, wsl1Only };
   const wslUnavailable = isWslSelectDisabled(wslState);
-  const wslStatus = t(`settingsPage.preferences.${resolveWslStatusKey(wslState)}`);
+  const wslStatus = t(`settingsPage.preferences.${resolveWslStatusKey(wslState, wslDetecting)}`);
 
   return (
     <>
