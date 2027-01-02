@@ -24,7 +24,7 @@ interface ReasoningState {
 }
 
 interface ChatReasoningApi {
-  getReasoningState: (payload?: { sessionId?: string; modelProfileId?: string }) => Promise<ReasoningState>;
+  getReasoningState: (payload?: { sessionId?: string; modelProfileId?: string; model?: string }) => Promise<ReasoningState>;
   setReasoning: (payload: { sessionId?: string; modelProfileId?: string | null; providerKey: string; preference: ReasoningPreference }) => Promise<void>;
 }
 
@@ -82,7 +82,7 @@ export function ReasoningControl({ sessionId, modelProfileId, model }: { session
     const api = reasoningApi();
     if (!api) return;
     try {
-      const state = await api.getReasoningState({ sessionId, modelProfileId });
+      const state = await api.getReasoningState({ sessionId, modelProfileId, model });
       setProviderKey(state.providerKey);
       setResolvedProfileId(state.modelProfileId ?? null);
       setDefaultEffort(resolveConfiguredReasoningCapability(state.providerId, state.model, state.manualReasoning).defaultEffort);
