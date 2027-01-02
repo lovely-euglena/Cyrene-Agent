@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   app: { once: vi.fn() },
@@ -79,6 +79,8 @@ describe("pet window resource release", () => {
       isDev: false,
       loadPetWindowSettingsSlice: () => ({ disclaimerAcceptedVersion: "current", petAlwaysOnTop: true }),
       persistPetWindowPosition: vi.fn(),
+      loadPetVisible: () => true,
+      savePetVisible: vi.fn(),
     });
     const firstWindow = manager.createPetWindow();
 
@@ -100,6 +102,8 @@ describe("pet window resource release", () => {
       isDev: false,
       loadPetWindowSettingsSlice: () => ({ disclaimerAcceptedVersion: "current" }),
       persistPetWindowPosition: vi.fn(),
+      loadPetVisible: () => true,
+      savePetVisible: vi.fn(),
     });
     const window = manager.createPetWindow();
 
@@ -138,6 +142,8 @@ describe("window-manager · 设置入口冷启动定位", () => {
       isDev: false,
       loadPetWindowSettingsSlice: () => ({ disclaimerAcceptedVersion: "current" }),
       persistPetWindowPosition: vi.fn(),
+      loadPetVisible: () => true,
+      savePetVisible: vi.fn(),
     });
 
     // 模拟 React 未 ready（新窗/加载中）
@@ -182,6 +188,8 @@ describe("window-manager · 桌宠拖动模式状态", () => {
       isDev: false,
       loadPetWindowSettingsSlice: () => ({ disclaimerAcceptedVersion: "current" }),
       persistPetWindowPosition: vi.fn(),
+      loadPetVisible: () => true,
+      savePetVisible: vi.fn(),
     });
   }
 
@@ -201,5 +209,143 @@ describe("window-manager · 桌宠拖动模式状态", () => {
     const manager = makeManager();
     expect(manager.setPetDragMode(true)).toBe(false);
     expect(manager.getPetDragMode()).toBe(false);
+  });
+});
+
+describe("window-manager · 桌宠显隐持久化回写（IKLZKS-B）", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    mocks.createdWindows = [];
+    mocks.createPetWindow.mockImplementation(() => {
+      const window = createFakeWindow();
+      mocks.createdWindows.push(window);
+      return window;
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function makePersistentManager(options: {
+    initialVisible?: boolean;
+    disclaimerAcceptedVersion?: string;
+    savePetVisibleImpl?: (visible: boolean) => void;
+  } = {}) {
+    let storedVisible = options.initialVisible ?? true;
+    const savePetVisible = vi.fn((visible: boolean) => {
+      if (options.savePetVisibleImpl) {
+        options.savePetVisibleImpl(visible);
+        return;
+      }
+      storedVisible = visible;
+    });
+    const manager = createWindowManager({
+      getCurrentAppIconPath: () => "icon",
+      isDev: false,
+      loadPetWindowSettingsSlice: () => ({
+        disclaimerAcceptedVersion: options.disclaimerAcceptedVersion ?? "current",
+        petAlwaysOnTop: true,
+      }),
+      persistPetWindowPosition: vi.fn(),
+      loadPetVisible: () => storedVisible,
+      savePetVisible,
+    });
+    return {
+      manager,
+      savePetVisible,
+      getStoredVisible: () => storedVisible,
+    };
+  }
+
+  it("hidePetWindow 回写 false，showPetWindow 回写 true", () => {
+    const { manager, savePetVisible, getStoredVisible } = makePersistentManager({ initialVisible: true });
+    const win = manager.createPetWindow();
+    win.emit("ready-to-show");
+
+    manager.hidePetWindow();
+    expect(win.hide).toHaveBeenCalled();
+    expect(savePetVisible).toHaveBeenLastCalledWith(false);
+    expect(getStoredVisible()).toBe(false);
+
+    savePetVisible.mockClear();
+    manager.showPetWindow();
+    expect(win.show).toHaveBeenCalled();
+    expect(savePetVisible).toHaveBeenCalledWith(true);
+    expect(getStoredVisible()).toBe(true);
+    manager.dispose();
+  });
+
+  it("togglePetWindow 按显隐状态回写 false/true", () => {
+    const { manager, savePetVisible, getStoredVisible } = makePersistentManager({ initialVisible: true });
+    const win = manager.createPetWindow();
+    win.emit("ready-to-show");
+    expect(win.isVisible()).toBe(true);
+
+    savePetVisible.mockClear();
+    manager.togglePetWindow();
+    expect(savePetVisible).toHaveBeenCalledWith(false);
+    expect(getStoredVisible()).toBe(false);
+
+    savePetVisible.mockClear();
+    manager.togglePetWindow();
+    expect(savePetVisible).toHaveBeenCalledWith(true);
+    expect(getStoredVisible()).toBe(true);
+    manager.dispose();
+  });
+
+  it("无窗口时 togglePetWindow 懒建窗口并回写 true", () => {
+    const { manager, savePetVisible, getStoredVisible } = makePersistentManager({ initialVisible: false });
+
+    manager.togglePetWindow();
+    expect(mocks.createdWindows).toHaveLength(1);
+    expect(savePetVisible).toHaveBeenCalledWith(true);
+    expect(getStoredVisible()).toBe(true);
+    manager.dispose();
+  });
+
+  it("值未变化不落盘（幂等防循环）", () => {
+    const { manager, savePetVisible } = makePersistentManager({ initialVisible: true });
+    const win = manager.createPetWindow();
+    win.emit("ready-to-show");
+
+    savePetVisible.mockClear();
+    manager.showPetWindow();
+    expect(win.show).toHaveBeenCalled();
+    expect(savePetVisible).not.toHaveBeenCalled();
+
+    manager.hidePetWindow();
+    savePetVisible.mockClear();
+    manager.hidePetWindow();
+    expect(savePetVisible).not.toHaveBeenCalled();
+    manager.dispose();
+  });
+
+  it("保存异常被吞掉并记录错误，不影响窗口操作", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { manager } = makePersistentManager({
+      initialVisible: true,
+      savePetVisibleImpl: () => { throw new Error("disk full"); },
+    });
+    const win = manager.createPetWindow();
+    win.emit("ready-to-show");
+
+    expect(() => manager.hidePetWindow()).not.toThrow();
+    expect(win.hide).toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+    manager.dispose();
+  });
+
+  it("disclaimer 未同意时维持隐藏语义，不回写 petVisible", () => {
+    const { manager, savePetVisible } = makePersistentManager({
+      initialVisible: false,
+      disclaimerAcceptedVersion: "old",
+    });
+
+    manager.showPetWindow();
+    expect(savePetVisible).not.toHaveBeenCalled();
+    manager.dispose();
   });
 });

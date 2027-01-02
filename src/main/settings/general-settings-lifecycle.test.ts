@@ -51,22 +51,27 @@ function createHarness(petVisible = true) {
 describe("general settings window lifecycle", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("keeps a pet hidden from the tray hidden when changing ASR provider (#85)", () => {
-    const h = createHarness();
+  it("keeps a hidden pet hidden when unrelated settings are saved (#85)", () => {
+    // 托盘隐藏会回写 petVisible=false；保存无关设置时前后值相同，不应再次 show/hide
+    const h = createHarness(false);
     h.windowManager.hidePetWindow();
+    vi.clearAllMocks();
     handleGeneralSettingsChanged(h.settings, { ...h.settings, asrEngine: "aliyun" }, h.deps);
     expect(h.isVisible()).toBe(false);
     expect(h.windowManager.showPetWindow).not.toHaveBeenCalled();
+    expect(h.windowManager.hidePetWindow).not.toHaveBeenCalled();
     expect(h.windowManager.setPetWindowAlwaysOnTop).not.toHaveBeenCalled();
     expect(h.windowManager.applyPetWindowZoom).not.toHaveBeenCalled();
     expect(syncLaunchAtLogin).not.toHaveBeenCalled();
   });
 
-  it("keeps a temporarily shown pet visible when unrelated settings are saved", () => {
-    const h = createHarness(false);
-    h.windowManager.showPetWindow();
+  it("keeps a visible pet visible when unrelated settings are saved", () => {
+    // 托盘显示回写 petVisible=true 后，保存无关设置不得再次触发 show/hide（防回写循环）
+    const h = createHarness(true);
+    vi.clearAllMocks();
     handleGeneralSettingsChanged(h.settings, { ...h.settings, asrEngine: "local" }, h.deps);
     expect(h.isVisible()).toBe(true);
+    expect(h.windowManager.showPetWindow).not.toHaveBeenCalled();
     expect(h.windowManager.hidePetWindow).not.toHaveBeenCalled();
   });
 

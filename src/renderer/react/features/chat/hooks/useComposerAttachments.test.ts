@@ -126,6 +126,60 @@ describe("useComposerAttachments", () => {
     expect(latest.attachmentBusy).toBe(false);
   });
 
+  it("chooseFiles 对不支持类型即时 warning 明示且不进附件列表", async () => {
+    chatMock.ingestDroppedFiles.mockResolvedValue([
+      { kind: "image", name: "photo.png", status: "pending" },
+      { kind: "unsupported", name: "archive.zip", status: "error", reason: "不支持" },
+      { kind: "unsupported", name: "setup.exe", status: "error", reason: "不支持" },
+    ]);
+    const photo = new File(["x"], "photo.png", { type: "image/png" });
+    const zip = new File(["x"], "archive.zip", { type: "application/zip" });
+    const exe = new File(["x"], "setup.exe", { type: "application/octet-stream" });
+    await act(async () => {
+      await latest.chooseFiles([photo, zip, exe]);
+    });
+    expect(feedbackSpies.notice).toHaveBeenCalledWith({
+      tone: "warning",
+      message: t("chatPage.dropUnsupported", { names: "archive.zip、setup.exe" }),
+    });
+    expect(latest.attachments).toHaveLength(1);
+    expect(latest.attachments[0]).toMatchObject({
+      kind: "image",
+      name: "photo.png",
+      previewUrl: "blob:1",
+    });
+    expect(latest.attachmentBusy).toBe(false);
+  });
+
+  it("chooseFiles 全部为不支持类型时只提示 unsupported，不回落为零结果提示", async () => {
+    chatMock.ingestDroppedFiles.mockResolvedValue([
+      { kind: "unsupported", name: "archive.zip", status: "error", reason: "不支持" },
+    ]);
+    await act(async () => {
+      await latest.chooseFiles([new File(["x"], "archive.zip", { type: "application/zip" })]);
+    });
+    expect(feedbackSpies.notice).toHaveBeenCalledTimes(1);
+    expect(feedbackSpies.notice).toHaveBeenCalledWith({
+      tone: "warning",
+      message: t("chatPage.dropUnsupported", { names: "archive.zip" }),
+    });
+    expect(latest.attachments).toHaveLength(0);
+    expect(latest.attachmentBusy).toBe(false);
+  });
+
+  it("chooseFiles 摄入零结果给 warning 反馈且不追加附件", async () => {
+    chatMock.ingestDroppedFiles.mockResolvedValue([]);
+    await act(async () => {
+      await latest.chooseFiles([new File(["x"], "virtual.png", { type: "image/png" })]);
+    });
+    expect(feedbackSpies.notice).toHaveBeenCalledWith({
+      tone: "warning",
+      message: t("chatPage.dropNoIngest"),
+    });
+    expect(latest.attachments).toHaveLength(0);
+    expect(latest.attachmentBusy).toBe(false);
+  });
+
   it("粘贴图片落临时文件后追加进当前 scope", async () => {
     chatMock.saveScreenshotTemp.mockResolvedValue({ filePath: "C:/tmp/shot.png" });
     const file = new File(["x"], "paste.png", { type: "image/png" });

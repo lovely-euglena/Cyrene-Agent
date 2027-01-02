@@ -1,7 +1,6 @@
 import { app, BrowserWindow, screen, type NativeImage } from "electron";
 import { IPC } from "../../shared/ipc-channels";
 import { createPetWindow, PET_WINDOW_BASE_HEIGHT, PET_WINDOW_BASE_WIDTH, type PetWindowSettingsSlice } from "../startup/create-pet-window";
-import { loadGeneralSettings, saveGeneralSettings } from "../settings/settings-facade";
 import {
   createCallWindow,
   createReactChatWindowShell,
@@ -30,6 +29,10 @@ export interface WindowManagerOptions {
   isDev: boolean;
   loadPetWindowSettingsSlice: () => PetWindowSettingsSlice;
   persistPetWindowPosition: (position: { x: number; y: number }) => void;
+  /** 读取持久化的 petVisible（幂等判断；注入避免反向依赖完整设置门面）。 */
+  loadPetVisible: () => boolean;
+  /** 字段级回写 petVisible（避免全量回显触发无关保存副作用）。 */
+  savePetVisible: (visible: boolean) => void;
 }
 
 export interface WindowManager {
@@ -106,14 +109,14 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
   }
 
   /**
-   * 桌宠显隐回写通用设置（IKLZKS-B）：托盘 toggle / 桌宠窗口关闭与设置页开关共用同一持久状态。
+   * 桌宠显隐回写通用设置（IKLZKS-B）：托盘 toggle 与设置页开关共用同一持久状态
+   * （设置页保存经 lifecycle 调 show/hide，值相同时由下面幂等提前返回）。
    * 幂等：值未变化不落盘；lifecycle 侧 diff 相同值不再触发窗口操作，无循环。
    */
   function persistPetVisible(visible: boolean): void {
     try {
-      const current = loadGeneralSettings();
-      if (current.petVisible === visible) return;
-      saveGeneralSettings({ ...current, petVisible: visible });
+      if (options.loadPetVisible() === visible) return;
+      options.savePetVisible(visible);
     } catch (error) {
       console.error("[Cyrene] persist petVisible failed:", error instanceof Error ? error.message : error);
     }

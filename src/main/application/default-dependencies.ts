@@ -1188,6 +1188,8 @@ export function createDefaultApplicationDependencies(): ApplicationDependencies 
         isDev,
         loadPetWindowSettingsSlice: loadGeneralSettings,
         persistPetWindowPosition: ({ x, y }) => saveGeneralSettings({ petWindowX: x, petWindowY: y }),
+        loadPetVisible: () => loadGeneralSettings().petVisible,
+        savePetVisible: (visible) => { saveGeneralSettings({ petVisible: visible }); },
       }),
       createChatShell: (windowManager) => windowManager.createReactChatWindowShell(),
       registerProtocolHandlers,

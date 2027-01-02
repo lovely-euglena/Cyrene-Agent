@@ -269,3 +269,89 @@ describe("chat reasoning IPC", () => {
     });
   });
 });
+
+describe("chat ingest IPC contract", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    mocks.handlers.clear();
+  });
+
+  async function ingestHandler() {
+    const { registerChatUiIpc } = await import("./chat-ui-ipc");
+    registerChatUiIpc({
+      live2dWindowLifecycle: { getDiagnostics: () => ({}) },
+      windowManager: null,
+    });
+    const handler = mocks.handlers.get(IPC.CHAT_INGEST_FILES);
+    if (!handler) throw new Error("ingest files handler was not registered");
+    return handler;
+  }
+
+  it("accepts preload {path,mime} payload and returns an image attachment for png", async () => {
+    const handler = await ingestHandler();
+    const result = await handler({}, [{ path: "C:/tmp/photo.png", mime: "image/png" }]);
+
+    expect(result).toEqual([
+      expect.objectContaining({
+        name: "photo.png",
+        kind: "image",
+        filePath: "C:/tmp/photo.png",
+        mime: "image/png",
+        status: "pending",
+      }),
+    ]);
+    expect(result[0].previewUrl).toContain("photo.png");
+  });
+
+  it("forwards the preload MIME as a fallback for extensionless image paths", async () => {
+    const handler = await ingestHandler();
+    const result = await handler({}, [{ path: "C:/tmp/clipboard-image", mime: "image/png" }]);
+
+    expect(result).toEqual([
+      expect.objectContaining({
+        name: "clipboard-image",
+        kind: "image",
+        mime: "image/png",
+        status: "pending",
+      }),
+    ]);
+  });
+
+  it("returns status error for unsupported archives from preload payload", async () => {
+    const handler = await ingestHandler();
+    const result = await handler({}, [{ path: "C:/tmp/archive.zip", mime: "application/zip" }]);
+
+    expect(result).toEqual([
+      expect.objectContaining({
+        name: "archive.zip",
+        kind: "unsupported",
+        filePath: "C:/tmp/archive.zip",
+        status: "error",
+        reason: expect.stringContaining(".zip"),
+      }),
+    ]);
+  });
+
+  it("keeps legacy string[] input and drops malformed or empty entries", async () => {
+    const handler = await ingestHandler();
+    const result = await handler({}, [
+      "C:/tmp/notes.md",
+      "",
+      null,
+      { path: "" },
+      { mime: "image/png" },
+      { path: 123 },
+      { path: "C:/tmp/photo.jpg", mime: "  image/jpeg  " },
+    ]);
+
+    expect(result).toHaveLength(2);
+    expect(result[0]).toMatchObject({ name: "notes.md", kind: "document", status: "pending" });
+    expect(result[1]).toMatchObject({ name: "photo.jpg", kind: "image", mime: "image/jpeg" });
+  });
+
+  it("returns an empty list when no valid entries remain", async () => {
+    const handler = await ingestHandler();
+    expect(await handler({}, [])).toEqual([]);
+    expect(await handler({}, [{ path: "" }, { mime: "image/png" }])).toEqual([]);
+  });
+});

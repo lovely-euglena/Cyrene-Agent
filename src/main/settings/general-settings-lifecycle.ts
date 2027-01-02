@@ -37,7 +37,8 @@ export function applyGeneralSettings(
   deps: GeneralSettingsLifecycleDependencies,
   before?: GeneralSettings,
 ): void {
-  // 启动时完整应用；保存设置时只应用变化项，保留托盘临时隐藏等窗口状态。
+  // 启动时完整应用；保存设置时只应用变化项。petVisible 经托盘/设置页回写后与持久值一致，
+  // 相同值不重复触发窗口操作（避免回写循环）。
   if (!before || before.petAlwaysOnTop !== settings.petAlwaysOnTop) {
     deps.windowManager?.setPetWindowAlwaysOnTop(settings.petAlwaysOnTop);
   }

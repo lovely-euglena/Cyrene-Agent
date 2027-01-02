@@ -40,6 +40,36 @@ describe("general window state persistence setting", () => {
   });
 });
 
+describe("petVisible field-level persistence round trip (IKLZKS-B)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    electronMock.userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "cyrene-pet-visible-"));
+  });
+
+  it("saves only the petVisible patch and restores it across a simulated restart", async () => {
+    const first = await import("./settings-facade");
+    first.saveGeneralSettings({ petZoom: 1.5, petAlwaysOnTop: false });
+    const afterHide = first.saveGeneralSettings({ petVisible: false });
+    expect(afterHide.petVisible).toBe(false);
+    expect(afterHide.petZoom).toBe(1.5);
+    expect(afterHide.petAlwaysOnTop).toBe(false);
+
+    vi.resetModules();
+    const reloaded = await import("./settings-facade");
+    const afterRestart = reloaded.loadGeneralSettings();
+    expect(afterRestart.petVisible).toBe(false);
+    expect(afterRestart.petZoom).toBe(1.5);
+    expect(afterRestart.petAlwaysOnTop).toBe(false);
+
+    reloaded.saveGeneralSettings({ petVisible: true });
+    vi.resetModules();
+    const third = await import("./settings-facade");
+    const finalSettings = third.loadGeneralSettings();
+    expect(finalSettings.petVisible).toBe(true);
+    expect(finalSettings.petZoom).toBe(1.5);
+  });
+});
+
 describe("dedicated git config sync (IKJMO8)", () => {
   beforeEach(() => {
     vi.resetModules();

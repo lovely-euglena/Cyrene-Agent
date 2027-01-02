@@ -53,6 +53,15 @@ export function setUiLocale(locale: string): void {
 /** 供非 React 模块直接使用的翻译函数（语言切换时不会触发重渲染，按调用即时取值）。 */
 export const t = i18next.t.bind(i18next);
 
+/** 按当前 UI 语言拼接名称列表（英文用逗号，中文/日文用顿号），避免跨语言硬编码分隔符。 */
+export function formatNameList(
+  names: string[],
+  locale: string = i18next.language || UI_LOCALE_FALLBACK,
+): string {
+  const separator = locale.startsWith("zh") || locale.startsWith("ja") ? "、" : ", ";
+  return names.join(separator);
+}
+
 function subscribe(onChange: () => void): () => void {
   i18next.on("languageChanged", onChange);
   return () => {

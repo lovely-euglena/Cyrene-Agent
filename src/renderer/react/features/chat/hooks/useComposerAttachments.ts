@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { ComposerAttachment } from "../components/ChatComposer";
-import { t } from "../../../i18n";
+import { formatNameList, t } from "../../../i18n";
 import type { ScreenshotInsertPayload } from "../../../../../shared/ipc-channels";
 import type { BrowserElementSelection } from "../../../../../shared/browser-panel-types";
 import { arrayBufferToBase64, containsFiles, PASTE_IMAGE_MAX_BYTES } from "../pages/attachment-utils";
@@ -135,16 +135,15 @@ export function useComposerAttachments(input: {
     try {
       const results = await chat.ingestDroppedFiles(files);
       if (results.length > 0) {
-        // 不支持的类型（压缩包/可执行等白名单外文件）即时明示，不进附件列表——
-        // 旧行为：error 附件渲染成普通附件条，发送时才被入队守卫拒绝，
-        // 用户视角就是「拖了文件→发送失败」，等同于拖放无效。
+        // 不支持的类型（压缩包/可执行等白名单外文件）由 describePendingAttachment 返回
+        // status:"error"；进入附件列表后也会被发送入队守卫拒绝，因此在摄入阶段过滤并向用户明示文件名。
         const unsupportedNames = results
           .filter((result) => result.status === "error")
           .map((result) => result.name);
         if (unsupportedNames.length > 0) {
           feedback.notice({
             tone: "warning",
-            message: t("chatPage.dropUnsupported", { names: unsupportedNames.join("、") }),
+            message: t("chatPage.dropUnsupported", { names: formatNameList(unsupportedNames) }),
           });
         }
         const hydratable = results.filter((result) => result.status !== "error");
@@ -353,10 +352,6 @@ export function useComposerAttachments(input: {
     setIsDraggingFiles(false);
     const files = Array.from(event.dataTransfer.files);
     if (files.length > 0) {
-      // 拖放链路诊断日志：实机排查「拖放无效」时定位断点（dragenter→drop→ingest）
-      console.log(
-        `[composer-drop] files=${files.length} [${files.map((file) => file.name).join(", ")}]`,
-      );
       void chooseFiles(files);
     } else {
       // 声称携带文件但实际为空（部分应用拖出的富内容）：给出提示而非静默丢弃

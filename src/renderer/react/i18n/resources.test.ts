@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import en from "./en.json";
 import jaJP from "./ja-JP.json";
 import zhCN from "./zh-CN.json";
+import { formatNameList } from "./index";
 
 /**
  * 资源完整性护栏：新增文案时必须三份语言一起补，漏翻在这里就报出来。
@@ -57,5 +58,14 @@ describe("i18n 资源完整性", () => {
         expect(display.trim(), `${locale} 的 ${nickname}`).not.toBe("");
       }
     }
+  });
+});
+
+describe("formatNameList 语言分隔符", () => {
+  it("中文/日文用顿号，英文用逗号", () => {
+    expect(formatNameList(["a.zip", "b.exe"], "zh-CN")).toBe("a.zip、b.exe");
+    expect(formatNameList(["a.zip", "b.exe"], "ja-JP")).toBe("a.zip、b.exe");
+    expect(formatNameList(["a.zip", "b.exe"], "en")).toBe("a.zip, b.exe");
+    expect(formatNameList(["only.zip"], "en")).toBe("only.zip");
   });
 });

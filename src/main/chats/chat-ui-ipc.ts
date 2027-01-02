@@ -180,10 +180,22 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
   });
 
   ipc.handle(IPC.CHAT_INGEST_FILES, async (_event, paths: unknown) => {
-    const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === "string") : [];
+    // 契约：preload ingestDroppedFiles 发送 { path, mime }[]（MIME 用于无扩展名图片兜底），
+    // 旧调用方/测试可能发送 string[]；两种输入都接受，空路径与非法元素丢弃。
+    const list = Array.isArray(paths)
+      ? paths.flatMap((entry): Array<{ path: string; mime?: string }> => {
+        if (typeof entry === "string") return entry ? [{ path: entry }] : [];
+        if (!entry || typeof entry !== "object") return [];
+        const rawPath = (entry as { path?: unknown }).path;
+        if (typeof rawPath !== "string" || !rawPath) return [];
+        const rawMime = (entry as { mime?: unknown }).mime;
+        const mime = typeof rawMime === "string" && rawMime.trim() ? rawMime.trim() : undefined;
+        return [{ path: rawPath, mime }];
+      })
+      : [];
     if (list.length === 0) return [];
     try {
-      return list.map((filePath) => describePendingAttachment(filePath));
+      return list.map(({ path: filePath, mime }) => describePendingAttachment(filePath, mime));
     } catch (err: any) {
       console.error("[Cyrene] ingestFiles ERROR:", err?.message || err);
       return [];
