@@ -40,6 +40,41 @@ describe("general window state persistence setting", () => {
   });
 });
 
+describe("general pet visibility settings (IKM0TM)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    electronMock.userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "cyrene-pet-visibility-settings-"));
+  });
+
+  it("defaults to persist=true / trayTemp=false for fresh and legacy settings", () => {
+    expect(normalizeGeneralSettings({}).petVisibilityPersist).toBe(true);
+    expect(normalizeGeneralSettings({}).petTrayTempToggle).toBe(false);
+    const legacy = normalizeGeneralSettings({ petVisible: false } as never);
+    expect(legacy.petVisibilityPersist).toBe(true);
+    expect(legacy.petTrayTempToggle).toBe(false);
+  });
+
+  it("keeps explicit false/true values", () => {
+    const settings = normalizeGeneralSettings({
+      petVisibilityPersist: false,
+      petTrayTempToggle: true,
+    });
+    expect(settings.petVisibilityPersist).toBe(false);
+    expect(settings.petTrayTempToggle).toBe(true);
+  });
+
+  it("round trips through general-settings.json", async () => {
+    const first = await import("./settings-facade");
+    first.saveGeneralSettings({ petVisibilityPersist: false, petTrayTempToggle: true });
+
+    vi.resetModules();
+    const reloaded = await import("./settings-facade");
+    const loaded = reloaded.loadGeneralSettings();
+    expect(loaded.petVisibilityPersist).toBe(false);
+    expect(loaded.petTrayTempToggle).toBe(true);
+  });
+});
+
 describe("dedicated git config sync (IKJMO8)", () => {
   beforeEach(() => {
     vi.resetModules();

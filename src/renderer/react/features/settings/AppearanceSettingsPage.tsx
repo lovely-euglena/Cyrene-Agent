@@ -188,7 +188,21 @@ export function AppearanceSettingsPage({ section, onSelectSection, onBackToWorks
       }).catch(() => {});
     });
 
-    return () => { disposed = true; unsubscribeTheme?.(); };
+    // IKM0TM：托盘等窗口侧改变 petVisible/相关开关后刷新已打开的设置页
+    const unsubscribeGeneral = settingsApi.onGeneralChanged?.((patch) => {
+      if (disposed || !patch || typeof patch !== "object") return;
+      const next = readAppearance(patch);
+      setValues((current) => ({
+        ...current,
+        petVisible: next.petVisible,
+        petVisibilityPersist: next.petVisibilityPersist,
+        petTrayTempToggle: next.petTrayTempToggle,
+        petAlwaysOnTop: next.petAlwaysOnTop,
+        petZoom: next.petZoom,
+      }));
+    });
+
+    return () => { disposed = true; unsubscribeTheme?.(); unsubscribeGeneral?.(); };
   }, []);
 
   async function savePatch(patch: Record<string, unknown>, successMessage = t("settingsPage.saved")) {

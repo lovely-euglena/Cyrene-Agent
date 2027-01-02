@@ -452,7 +452,7 @@ export function ChatComposer({
             {attachments.map((attachment, index) => (
               <div
                 className={`cy-composer__attachment ${attachment.kind === "image" && attachment.previewUrl ? "is-image" : ""}${attachment.kind === "web-element" ? " is-web-element" : ""}${attachment.status === "error" ? " is-error" : ""}`}
-                title={attachment.status === "error" ? (attachment.reason ?? t("chatPage.dropNoIngest")) : undefined}
+                title={attachment.status === "error" ? (attachment.reason ?? t("chatPage.dropNoIngest")) : attachment.name}
                 key={`${attachment.filePath ?? attachment.name}-${index}`}
               >
                 {attachment.kind === "web-element" && attachment.element ? (

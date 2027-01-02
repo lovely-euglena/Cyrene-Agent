@@ -108,16 +108,18 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
   }
 
   /**
-   * 桌宠显隐回写通用设置（IKLZKS-B）：托盘 toggle / 桌宠窗口关闭与设置页开关共用同一持久状态。
-   * IKM0TM：受 petVisibilityPersist 控制——关闭时窗口侧操作仅会话内生效（设置页路径不经此函数）。
+   * 桌宠显隐回写通用设置（IKLZKS-B）：托盘 toggle 等窗口侧操作的持久状态。
+   * IKM0TM：受 petVisibilityPersist 控制——关闭时窗口侧操作仅会话内生效；
+   * 设置页开关直接经 IPC 落盘，不依赖此门控。
    * 幂等：值未变化不落盘；lifecycle 侧 diff 相同值不再触发窗口操作，无循环。
    */
   function persistPetVisible(visible: boolean): void {
     try {
-      if (!loadGeneralSettings().petVisibilityPersist) return;
       const current = loadGeneralSettings();
+      if (!current.petVisibilityPersist) return;
       if (current.petVisible === visible) return;
-      saveGeneralSettings({ ...current, petVisible: visible });
+      // 字段级 patch：只写 petVisible，避免全量回显触发 vault/独立 git 配置等无关保存副作用
+      saveGeneralSettings({ petVisible: visible });
     } catch (error) {
       console.error("[Cyrene] persist petVisible failed:", error instanceof Error ? error.message : error);
     }

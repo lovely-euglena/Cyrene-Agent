@@ -56,6 +56,7 @@ function createFakeWindow() {
     destroy: vi.fn(() => { destroyed = true; for (const listener of [...(listeners.get("closed") ?? [])]) listener(); }),
     isDestroyed: vi.fn(() => destroyed),
     isVisible: vi.fn(() => visible),
+    setVisible: vi.fn((value: boolean) => { visible = value; }),
     setAlwaysOnTop: vi.fn(),
     setIgnoreMouseEvents: vi.fn(),
     getPosition: vi.fn(() => [0, 0]),
@@ -241,9 +242,8 @@ describe("window-manager · 桌宠显隐持久化门控（IKM0TM）", () => {
     manager.createPetWindow();
     manager.togglePetWindow(); // 首次：不可见 → show（与 petVisible=true 无 diff，不落盘）
     manager.togglePetWindow(); // 第二次：可见 → hide（与 petVisible=true 有 diff → 回写 false）
-    expect(mocks.saveGeneralSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ petVisibilityPersist: true, petVisible: false }),
-    );
+    expect(mocks.saveGeneralSettings).toHaveBeenCalledTimes(1);
+    expect(mocks.saveGeneralSettings).toHaveBeenCalledWith({ petVisible: false });
   });
 
   it("持久化=关：togglePetWindow 走有差异路径也不回写（门控真实生效）", () => {
@@ -256,9 +256,10 @@ describe("window-manager · 桌宠显隐持久化门控（IKM0TM）", () => {
     }));
     const manager = makeManager();
     manager.createPetWindow();
-    const win = mocks.createdWindows[0] as unknown as { isVisible: () => boolean };
-    win.isVisible = () => true;
+    const win = mocks.createdWindows[0];
+    win.setVisible(true);
     manager.togglePetWindow(); // 可见 → hide（有 diff，但门控关 → 不回写）
+    expect(win.isVisible()).toBe(false);
     expect(mocks.saveGeneralSettings).not.toHaveBeenCalled();
   });
 
@@ -270,9 +271,10 @@ describe("window-manager · 桌宠显隐持久化门控（IKM0TM）", () => {
     }));
     const manager = makeManager();
     manager.createPetWindow();
-    const win = mocks.createdWindows[0] as unknown as { isVisible: () => boolean };
-    win.isVisible = () => true;
+    const win = mocks.createdWindows[0];
+    win.setVisible(true);
     manager.togglePetWindowTemp(); // 可见 → 隐藏（临时，有 diff 但不回写）
+    expect(win.isVisible()).toBe(false);
     expect(mocks.saveGeneralSettings).not.toHaveBeenCalled();
   });
 

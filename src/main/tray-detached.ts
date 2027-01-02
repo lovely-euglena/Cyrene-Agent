@@ -17,7 +17,7 @@ import { acquireTrayPipeLink, isTrayPipeAvailable } from "./tray-pipe";
 export type TrayLike = Pick<Tray, "isDestroyed" | "destroy" | "setImage" | "setToolTip"> & {
   /** Windows 托盘气泡（内置 Tray 与分离托盘同名，宿主通知统一走这里） */
   displayBalloon?(options: { title: string; content: string }): void;
-  /** IKM0TM：分离托盘「临时隐藏/显示桌宠」菜单项显隐同步（内置托盘右键重建，无需此方法） */
+  /** IKM0TM：「临时隐藏/显示桌宠」菜单项显隐同步（分离托盘发帧；内置托盘重建菜单） */
   setPetTempToggleEnabled?(enabled: boolean): void;
 };
 
@@ -65,8 +65,10 @@ type TrayPetTempToggleStateFrame = { op: "tray.pet-temp-toggle-state"; enabled: 
 
 /**
  * 连接建立时发送的握手帧（导出供测试锁定协议）：
- *   tray.ready 后同步一次拖动模式勾选——TrayHost 常驻、Electron 可独立退出
+ *   连接建立时同步拖动模式勾选——TrayHost 常驻、Electron 可独立退出
  *   重启，托盘菜单勾选可能停留在上一次 Electron 会话（拖动模式不持久化）。
+ *   注：共享链路先触发 onConnectionChange（本组状态帧），随后补发 tray.ready；
+ *   TrayHost 逐帧处理，不依赖两者先后顺序。
  * IKM0TM：同时同步「临时开关」项显隐（默认关，仅 petTrayTempToggle=true 时显示）。
  */
 export function buildConnectFrames(

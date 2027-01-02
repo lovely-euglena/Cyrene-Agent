@@ -32,6 +32,8 @@ import type { UserProfile } from "../settings-store";
 export const NATIVE_GENERAL_SETTING_KEYS = [
   "launchAtLogin",
   "petVisible",
+  "petVisibilityPersist",
+  "petTrayTempToggle",
   "petAlwaysOnTop",
   "petZoom",
   "uiIcon",
@@ -189,6 +191,8 @@ export function sanitizeNativeGeneralSetting(
   switch (key) {
     case "launchAtLogin":
     case "petVisible":
+    case "petVisibilityPersist":
+    case "petTrayTempToggle":
     case "petAlwaysOnTop":
     case "toastSoundEnabled":
     case "assistantBubbleEnabled":

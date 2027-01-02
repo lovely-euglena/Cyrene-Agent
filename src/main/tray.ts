@@ -68,14 +68,32 @@ export function buildTrayMenuTemplate(deps: CreateTrayDependencies): MenuItemCon
   ];
 }
 
-export function createTray(deps: CreateTrayDependencies): Tray {
+export type BuiltInTray = Tray & {
+  /** IKM0TM：设置变化/启动同步时重建右键菜单，让「临时开关」项即时显隐。 */
+  setPetTempToggleEnabled(enabled: boolean): void;
+};
+
+export function createTray(deps: CreateTrayDependencies): BuiltInTray {
   const icon = nativeImage.createFromPath(getCurrentAppIconPath());
   const tray = new Tray(icon);
-
-  const contextMenu = Menu.buildFromTemplate(buildTrayMenuTemplate(deps));
+  // 内置托盘菜单由本模块持有：保存当前显隐状态，重建时无需回读设置（避免二者短暂不一致）。
+  let petTempToggleEnabled = deps.getPetTrayTempToggle?.() ?? false;
+  const menuDeps: CreateTrayDependencies = {
+    ...deps,
+    getPetTrayTempToggle: () => petTempToggleEnabled,
+  };
+  const refreshContextMenu = () => {
+    tray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate(menuDeps)));
+  };
 
   tray.setToolTip("Cyrene");
-  tray.setContextMenu(contextMenu);
+  refreshContextMenu();
 
-  return tray;
+  return Object.assign(tray, {
+    setPetTempToggleEnabled: (enabled: boolean) => {
+      if (petTempToggleEnabled === enabled) return;
+      petTempToggleEnabled = enabled;
+      refreshContextMenu();
+    },
+  });
 }

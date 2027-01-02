@@ -495,6 +495,11 @@ const settingsApi = {
   setPetVisible: (value: boolean) => ipcRenderer.send(IPC.SETTINGS_SET_PET_VISIBLE, value),
   setPetVisibilityPersist: (value: boolean) => ipcRenderer.send(IPC.SETTINGS_SET_PET_VISIBILITY_PERSIST, value),
   setPetTrayTempToggle: (value: boolean) => ipcRenderer.send(IPC.SETTINGS_SET_PET_TRAY_TEMP_TOGGLE, value),
+  onGeneralChanged: (callback: (patch: Record<string, unknown>) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, patch: Record<string, unknown>) => callback(patch);
+    ipcRenderer.on(IPC.SETTINGS_GENERAL_CHANGED, listener);
+    return () => ipcRenderer.off(IPC.SETTINGS_GENERAL_CHANGED, listener);
+  },
   setPetZoom: (value: number) => ipcRenderer.send(IPC.SETTINGS_SET_PET_ZOOM, value),
   previewRuntimeSync: (value: "off" | "local" | "llm") => ipcRenderer.send(IPC.SETTINGS_PREVIEW_RUNTIME_SYNC, value),
   openStickerManager: () => ipcRenderer.invoke(IPC.SETTINGS_OPEN_STICKER_MANAGER),
@@ -713,15 +718,15 @@ const schedulerApi = {
 contextBridge.exposeInMainWorld("cyreneScheduler", schedulerApi);
 
 const stickerManagerApi = {
-          minimize: () => ipcRenderer.send(IPC.STICKERS_MINIMIZE),
-          close: () => ipcRenderer.send(IPC.STICKERS_CLOSE),
-          getConfig: () => ipcRenderer.invoke(IPC.STICKERS_GET_CONFIG),
-          setEnabled: (id: string, enabled: boolean) => ipcRenderer.invoke(IPC.STICKERS_SET_ENABLED, { id, enabled }),
-          pickFile: () => ipcRenderer.invoke(IPC.STICKERS_PICK_FILE),
-          addSticker: (payload: { sourcePath: string; id: string; description: string; phrases: string[] }) =>
-            ipcRenderer.invoke(IPC.STICKERS_ADD, payload),
-          deleteSticker: (id: string) => ipcRenderer.invoke(IPC.STICKERS_DELETE, id),
-        };
+	  minimize: () => ipcRenderer.send(IPC.STICKERS_MINIMIZE),
+	  close: () => ipcRenderer.send(IPC.STICKERS_CLOSE),
+	  getConfig: () => ipcRenderer.invoke(IPC.STICKERS_GET_CONFIG),
+	  setEnabled: (id: string, enabled: boolean) => ipcRenderer.invoke(IPC.STICKERS_SET_ENABLED, { id, enabled }),
+	  pickFile: () => ipcRenderer.invoke(IPC.STICKERS_PICK_FILE),
+	  addSticker: (payload: { sourcePath: string; id: string; description: string; phrases: string[] }) =>
+	    ipcRenderer.invoke(IPC.STICKERS_ADD, payload),
+	  deleteSticker: (id: string) => ipcRenderer.invoke(IPC.STICKERS_DELETE, id),
+	};
 
 contextBridge.exposeInMainWorld("stickerManager", stickerManagerApi);
 

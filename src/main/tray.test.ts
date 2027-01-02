@@ -84,6 +84,19 @@ describe("buildTrayMenuTemplate", () => {
     expect(deps.quit).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
   });
+
+  it("IKM0TM：临时开关项默认不显示；开启后显示并路由到 togglePetWindowTemp", () => {
+    const { deps } = makeDeps();
+    deps.togglePetWindowTemp = vi.fn();
+    expect(buildTrayMenuTemplate(deps).some((item) => item.label === "临时隐藏/显示桌宠")).toBe(false);
+
+    deps.getPetTrayTempToggle = () => true;
+    const clicks = clickByLabel(buildTrayMenuTemplate(deps));
+    clicks.get("临时隐藏/显示桌宠")!();
+
+    expect(deps.togglePetWindowTemp).toHaveBeenCalledOnce();
+    expect(deps.togglePetWindow).not.toHaveBeenCalled();
+  });
 });
 
 describe("createTray", () => {
@@ -95,5 +108,24 @@ describe("createTray", () => {
     expect(electron.Menu.buildFromTemplate).toHaveBeenCalledTimes(1);
     expect(tray.setContextMenu).toHaveBeenCalledOnce();
     expect(tray.setToolTip).toHaveBeenCalledWith("Cyrene");
+  });
+
+  it("IKM0TM：setPetTempToggleEnabled 重建内置托盘菜单，即时增删临时开关项", async () => {
+    const { deps } = makeDeps();
+    const electron = await import("electron");
+    vi.mocked(electron.Menu.buildFromTemplate).mockClear();
+    const tray = createTray(deps);
+
+    expect(electron.Menu.buildFromTemplate).toHaveBeenCalledTimes(1);
+    tray.setPetTempToggleEnabled(true);
+    expect(electron.Menu.buildFromTemplate).toHaveBeenCalledTimes(2);
+    const withTemp = vi.mocked(electron.Menu.buildFromTemplate).mock.calls[1][0] as Array<{ label?: string }>;
+    expect(withTemp.some((item) => item.label === "临时隐藏/显示桌宠")).toBe(true);
+
+    tray.setPetTempToggleEnabled(false);
+    expect(electron.Menu.buildFromTemplate).toHaveBeenCalledTimes(3);
+    const withoutTemp = vi.mocked(electron.Menu.buildFromTemplate).mock.calls[2][0] as Array<{ label?: string }>;
+    expect(withoutTemp.some((item) => item.label === "临时隐藏/显示桌宠")).toBe(false);
+    expect(tray.setContextMenu).toHaveBeenCalledTimes(3);
   });
 });
