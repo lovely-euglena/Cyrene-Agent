@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AgentRuntimeError } from "../agent-runtime-error";
 
 async function loadRunner() {
@@ -78,6 +78,87 @@ describe("runModelRequestWithRetry", () => {
     })).rejects.toThrow("模型暂不可用");
     expect(calls).toBe(2);
     expect(statuses).toEqual(["waiting", "attempting", "cleared"]);
+  });
+
+  it("无可见输出时持续活动最多延续 idle×8，之后按空闲超时失败", async () => {
+    vi.useFakeTimers();
+    try {
+      const { runModelRequestWithRetry } = await loadRunner();
+      const pending = runModelRequestWithRetry(({ signal, onStreamActivity }) => new Promise<never>((_resolve, reject) => {
+        const activity = setInterval(() => onStreamActivity(), 40);
+        signal.addEventListener("abort", () => {
+          clearInterval(activity);
+          reject(new Error("aborted"));
+        }, { once: true });
+      }), {
+        provider: "test", model: "m", maxRetries: 0, idleTimeoutMs: 100,
+      });
+      const outcome = pending.then(
+        (value) => ({ value }),
+        (error) => ({ error }),
+      );
+      await vi.advanceTimersByTimeAsync(820);
+      let settled = false;
+      void outcome.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(80);
+      expect(await outcome).toMatchObject({ error: { code: "E_MODEL_REQUEST_TIMEOUT" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("可见增量重新起算空闲与保活上限", async () => {
+    vi.useFakeTimers();
+    try {
+      const { runModelRequestWithRetry } = await loadRunner();
+      let visibleDelta: (() => void) | undefined;
+      const pending = runModelRequestWithRetry(({ signal, onStreamActivity, onVisibleDelta }) => new Promise<never>((_resolve, reject) => {
+        visibleDelta = onVisibleDelta;
+        const activity = setInterval(() => onStreamActivity(), 40);
+        signal.addEventListener("abort", () => {
+          clearInterval(activity);
+          reject(new Error("aborted"));
+        }, { once: true });
+      }), {
+        provider: "test", model: "m", maxRetries: 0, idleTimeoutMs: 100,
+      });
+      const outcome = pending.then(
+        (value) => ({ value }),
+        (error) => ({ error }),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      visibleDelta?.();
+      await vi.advanceTimersByTimeAsync(400);
+      let settled = false;
+      void outcome.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await outcome).toMatchObject({ error: { code: "E_MODEL_REQUEST_TIMEOUT" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("attempt 结束后迟到的 onStreamActivity 不再重建空闲计时器", async () => {
+    vi.useFakeTimers();
+    try {
+      const { runModelRequestWithRetry } = await loadRunner();
+      let lateActivity: (() => void) | undefined;
+      await expect(runModelRequestWithRetry(async ({ onStreamActivity }) => {
+        lateActivity = onStreamActivity;
+        return "done";
+      }, {
+        provider: "test", model: "m", maxRetries: 0, idleTimeoutMs: 100,
+      })).resolves.toBe("done");
+      expect(vi.getTimerCount()).toBe(0);
+      lateActivity?.();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("取消退避等待后不发起下一次请求", async () => {

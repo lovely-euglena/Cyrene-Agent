@@ -92,8 +92,11 @@ export async function runModelRequestWithRetry<T>(
       // 走失败重试。8 倍 = 60s idle 下 8 分钟纯保活判死，长思考（有推理 delta）不受影响。
       const keepaliveCeilingMs = options.idleTimeoutMs > 0 ? options.idleTimeoutMs * 8 : 0;
       let lastProgressAt = Date.now();
+      let attemptSettled = false;
       const onCallerAbort = () => controller.abort();
       const resetIdleTimer = () => {
+        // attempt 结束后的迟到活动（如 fetch 包装层已缓冲的块）不得重建无人清理的计时器。
+        if (attemptSettled) return;
         if (keepaliveCeilingMs > 0 && Date.now() - lastProgressAt >= keepaliveCeilingMs) return;
         if (idleTimer !== undefined) clearTimeout(idleTimer);
         if (options.idleTimeoutMs > 0) {
@@ -142,6 +145,7 @@ export async function runModelRequestWithRetry<T>(
           throw waitError;
         }
       } finally {
+        attemptSettled = true;
         if (idleTimer !== undefined) clearTimeout(idleTimer);
         options.signal?.removeEventListener("abort", onCallerAbort);
       }

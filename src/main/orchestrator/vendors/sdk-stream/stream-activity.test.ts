@@ -211,7 +211,7 @@ describe("收到响应数据即重置空闲计时", () => {
     // idle=100ms → 纯保活上限 800ms；持续保活但不产出可见 delta：
     // 800ms 内保活可续命，之后不再重置 → idle 超时触发失败
     installNetwork(fixtures[1]!, { complete: false });
-    const run = startRequest(fixtures[1]!, { idleTimeoutMs: 100 });
+    const run = startRequest(fixtures[1]!);
     await vi.advanceTimersByTimeAsync(500); // 上限内：保活续命，请求仍挂起
     let settled = false;
     void run.outcome.then(() => { settled = true; });
