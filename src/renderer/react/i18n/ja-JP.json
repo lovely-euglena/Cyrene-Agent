@@ -145,6 +145,7 @@
     "errorPendingAdjustNoRun": "挿入できる実行中タスクがありません。メッセージはキューに保持されています",
     "errorPendingAdjustAttachments": "添付ファイル付きメッセージは現在の実行に挿入できないため、キューに保持しました",
     "openProjectFolderFailed": "プロジェクトフォルダーを開けません：{{error}}",
+    "pendingModelApplyFailed": "選択したモデルを新しいチャットに適用できませんでした。プロファイルの既定モデルに戻しました：{{error}}",
     "unknownError": "不明なエラー",
     "lastRunInterrupted": "前回の実行は中断されました"
   },
