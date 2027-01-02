@@ -1,5 +1,60 @@
-import { describe, expect, it } from "vitest";
-import { detectSnipasteCliSupport, isQuickExit } from "./snipaste-cli-support";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { defaultReadVersion, detectSnipasteCliSupport, isQuickExit } from "./snipaste-cli-support";
+
+const execFileMock = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", () => ({ execFile: execFileMock }));
+
+const originalPlatform = process.platform;
+function setPlatform(value: NodeJS.Platform): void {
+  Object.defineProperty(process, "platform", { value, configurable: true });
+}
+
+afterEach(() => {
+  setPlatform(originalPlatform);
+  execFileMock.mockReset();
+});
+
+describe("defaultReadVersion（默认实现可达性，!180 P0）", () => {
+  it("走 PowerShell FileVersionInfo 读 ProductVersion+FileVersion，默认实现让 stable/beta 判定生效", async () => {
+    setPlatform("win32");
+    execFileMock.mockImplementationOnce((...args: any[]) => {
+      const [file, argv, options, callback] = args;
+      expect(file).toBe("powershell");
+      expect(argv).toContain("-NoProfile");
+      expect(argv.join(" ")).toContain("ProductVersion");
+      expect(argv.join(" ")).toContain("FileVersion");
+      expect(options).toMatchObject({ timeout: 3000, windowsHide: true });
+      callback(null, "2.8.8 2.8.8.0\r\n");
+    });
+
+    await expect(detectSnipasteCliSupport("C:\\test\\snip-default-stable.exe")).resolves.toBe("stable");
+
+    execFileMock.mockImplementationOnce((...args: any[]) => {
+      args[3](null, "2.8.8 Beta\r\n");
+    });
+    await expect(detectSnipasteCliSupport("C:\\test\\snip-default-beta.exe")).resolves.toBe("beta");
+  });
+
+  it("同一 exe 只读一次子进程（缓存）；读取失败/非 Windows → unknown", async () => {
+    setPlatform("win32");
+    execFileMock.mockImplementation((...args: any[]) => {
+      args[3](null, "2.8.8\r\n");
+    });
+    await expect(defaultReadVersion("C:\\test\\snip-cache.exe")).resolves.toBe("2.8.8");
+    await expect(defaultReadVersion("C:\\test\\snip-cache.exe")).resolves.toBe("2.8.8");
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+
+    execFileMock.mockImplementationOnce((...args: any[]) => {
+      args[3](new Error("timeout"), "");
+    });
+    await expect(detectSnipasteCliSupport("C:\\test\\snip-fail.exe")).resolves.toBe("unknown");
+
+    execFileMock.mockClear();
+    setPlatform("linux");
+    await expect(detectSnipasteCliSupport("C:\\test\\snip-linux.exe")).resolves.toBe("unknown");
+    expect(execFileMock).not.toHaveBeenCalled();
+  });
+});
 
 describe("detectSnipasteCliSupport", () => {
   const read = (version: string | null) => (path: string) => {

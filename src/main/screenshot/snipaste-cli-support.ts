@@ -24,7 +24,14 @@ export async function defaultReadVersion(executable: string): Promise<string | n
     const escaped = executable.replace(/'/g, "''");
     execFile(
       "powershell",
-      ["-NoProfile", "-NonInteractive", "-Command", `(Get-Item -LiteralPath '${escaped}').VersionInfo.ProductVersion`],
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        // 与 .NET 侧 DetectCliSupport 对齐：ProductVersion + FileVersion 都参与
+        // Beta 标记判定（部分版本 Beta 标记只落在其中一个字段）。
+        `$v=(Get-Item -LiteralPath '${escaped}').VersionInfo; ($v.ProductVersion + ' ' + $v.FileVersion).Trim()`,
+      ],
       { timeout: 3000, windowsHide: true },
       (err, stdout) => {
         if (err || !stdout) return resolve(null);

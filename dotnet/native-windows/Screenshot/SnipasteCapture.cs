@@ -23,7 +23,7 @@ namespace CyreneNative.Screenshot;
 ///
 /// 输出（stdout 单行 JSON；诊断走 stderr）：
 ///   {"ok":true,"filePath":"...","width":800,"height":600}
-///   {"ok":false,"error":"SNIPASTE_NOT_FOUND|SNIPASTE_START_FAILED|SNIPASTE_TIMEOUT|SCREENSHOT_CANCELLED|INVALID_SNIPASTE_IMAGE|SNIPASTE_FAILED","message":"..."}
+///   {"ok":false,"error":"SNIPASTE_NOT_FOUND|SNIPASTE_START_FAILED|SNIPASTE_CLI_UNSUPPORTED|SNIPASTE_TIMEOUT|SCREENSHOT_CANCELLED|INVALID_SNIPASTE_IMAGE|SNIPASTE_FAILED","message":"..."}
 ///
 /// STA：Main 带 [STAThread]，剪贴板访问必须在调用线程完成（本类全程同步）。
 /// </summary>
@@ -152,14 +152,17 @@ internal static class SnipasteCapture
             throw new SnipasteCaptureException("SNIPASTE_TIMEOUT", "Snipaste 截图等待超时");
         }
 
+        var exitCode = process.ExitCode;
         var after = TryReadClipboardPng();
         if (after is null || (before is not null && before.AsSpan().SequenceEqual(after)))
         {
             // 行为探测兜底（#178）：版本读不出（Unknown）时，"CLI 进程秒退 +
             // 剪贴板无变化"大概率是稳定版拒绝参数（弹窗后退出），报可读的
-            // CLI 不支持而非误导性的"已取消"。Beta 转发秒退属正常路径，
-            // 用户真取消时保持原 SCREENSHOT_CANCELLED 语义。
-            if (cliSupport == CliSupport.Unknown && sw.ElapsedMilliseconds < QuickExitMs)
+            // CLI 不支持而非误导性的"已取消"。
+            // !180 P1-1 收窄（与 TS 侧对齐）：Beta「转发给常驻进程后立即退出」
+            // 也是秒退（exit 0），用户选区超过等待窗时剪贴板尚无变化；加退出码
+            // 判别——转发成功/主动取消 exit 0 保持取消语义，非零退出才报不支持。
+            if (cliSupport == CliSupport.Unknown && sw.ElapsedMilliseconds < QuickExitMs && exitCode != 0)
             {
                 throw new SnipasteCaptureException(
                     "SNIPASTE_CLI_UNSUPPORTED",

@@ -155,10 +155,26 @@ describe("SnipasteScreenshotClient", () => {
     await expect(client.start("clipboard-and-file", "chat-button")).rejects.toThrow("SCREENSHOT_CANCELLED:user");
   });
 
+  it("1s 内主动取消（unknown 版本 + 秒退 exit 0）→ 保持 SCREENSHOT_CANCELLED 语义（!180 P1-1）", async () => {
+    const { client } = createClient({
+      readVersionImpl: () => null,
+      readClipboardPng: () => null,
+      spawnImpl: () => {
+        const child = createFakeChild();
+        setTimeout(() => child.emit("exit", 0), 1);
+        return child;
+      },
+    });
+    await expect(client.start("clipboard-and-file", "chat-button")).rejects.toThrow("SCREENSHOT_CANCELLED:user");
+  });
+
   it("unknown 版本但非秒退（用户先选区再取消）保持 SCREENSHOT_CANCELLED 语义", async () => {
     const { client } = createClient({
       readVersionImpl: () => null,
       readClipboardPng: () => null,
+      // 轮询窗缩到最小并跳过 sleep：本用例只验证 1.5s 阈值，不真等 3s 轮询窗
+      clipboardPollWindowMs: 1,
+      sleepImpl: async () => undefined,
       spawnImpl: (command, args) => {
         void command; void args;
         const child = createFakeChild();

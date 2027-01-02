@@ -51,7 +51,7 @@ export interface SnipasteClientOptions {
   sleepImpl?: (ms: number) => Promise<void>;
   platform?: NodeJS.Platform;
   /** 读 exe 版本字符串（测试注入用；默认 PowerShell FileVersionInfo——见 snipaste-cli-support.ts defaultReadVersion）。 */
-  readVersionImpl?: (executable: string) => string | null;
+  readVersionImpl?: (executable: string) => string | null | Promise<string | null>;
   now?: () => number;
   createRequestId?: () => string;
   logger?: Pick<Console, "debug" | "warn" | "error">;
@@ -206,9 +206,9 @@ export class SnipasteScreenshotClient implements ScreenshotHelperClient {
         // !180 P1-1 收窄：生产 cliSupport 恒为 unknown，原兜底是线上唯一新增行为，
         // 但 Beta「转发给常驻进程后立即退出」也是秒退（exit 0）——用户选区耗时超过
         // 轮询窗时剪贴板无变化，会被误报「请升级 Snipaste Beta」（用户本来就是
-        // Beta）。加退出码判别：转发成功 exit 0 走取消语义；拒参/异常退出
-        // （非零码）才报 CLI 不支持。
-        if (this.cliSupport === "unknown" && isQuickExit(elapsedMs) && exitCode !== 0) {
+        // Beta）。加退出码判别：转发成功/主动取消 exit 0 走取消语义；拒参/异常
+        // 退出（非零码）才报 CLI 不支持；exitCode 为 null（信号终止）同样保持取消。
+        if (this.cliSupport === "unknown" && isQuickExit(elapsedMs) && exitCode !== null && exitCode !== 0) {
           throw new Error("SNIPASTE_CLI_UNSUPPORTED");
         }
         throw new Error("SCREENSHOT_CANCELLED:user");
