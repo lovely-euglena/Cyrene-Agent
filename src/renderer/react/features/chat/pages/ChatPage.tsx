@@ -36,6 +36,7 @@ import type {
 import type { SidebarOrganizationDraft, SidebarOrganizationSnapshot } from "../../../../../shared/sidebar-organization";
 import { type ContextUsageSnapshot } from "../../../../../shared/context-usage";
 import type { ModelFailureInfo } from "../../../../../shared/model-error";
+import type { ShellJobTerminalEvent } from "../../../../../shared/shell-job-terminal";
 import { ChatPagePanelHost } from "../components/ChatPagePanelHost";
 import { useUserCallPreference } from "../../../hooks/useUserNickname";
 import { resolveRevisableLastTurn } from "../components/last-turn-actions";
@@ -448,6 +449,63 @@ export function ChatPage({ onOpenSettings, scheduledTasksNavigation = 0 }: { onO
   const composerInteraction = activeInteraction?.interaction;
   const interactionBusy = activeInteraction?.busy ?? false;
   const hasMessages = messages.length > 0;
+
+  // 后台 Shell 任务终态通知（#182 第一刀）：会话空闲时轻提示，引导用户
+  // 让 agent 用 shell_job 查询结果（不自动续轮——不制造用户发言）。
+  // 事件携带触发会话 sessionId；属于其他会话时使用独立文案，避免误认为当前会话任务。
+  const interactionBusyRef = useRef(false);
+  const activeSessionIdForNoticeRef = useRef<string | undefined>(activeSessionId);
+  /** 运行中到达的终态通知只保留最近一条，空闲后补发（不静默丢弃）。 */
+  const pendingShellJobNoticeRef = useRef<ShellJobTerminalEvent | null>(null);
+  const showShellJobTerminalNotice = useCallback((event: ShellJobTerminalEvent) => {
+    // 审查修复（P1-3）：三语化——此前硬编码中文，非中文用户看到中文
+    const statusKey = event.status === "exited" && event.exitCode === 0
+      ? "chatPage.shellJobTerminal.done"
+      : event.status === "exited"
+        ? "chatPage.shellJobTerminal.exited"
+        : event.status === "stopped" ? "chatPage.shellJobTerminal.stopped"
+          : event.status === "timed_out" ? "chatPage.shellJobTerminal.timedOut"
+            : "chatPage.shellJobTerminal.failed";
+    const statusText = t(statusKey, event.status === "exited" && event.exitCode !== 0 ? { exitCode: event.exitCode ?? "?" } : {});
+    // 用户主动停止用 warning；仅失败 / 超时 / 非 0 退出算 error
+    const tone = event.status === "exited" && event.exitCode === 0
+      ? "info"
+      : event.status === "stopped"
+        ? "warning"
+        : "error";
+    const fromOtherSession = Boolean(event.sessionId && event.sessionId !== activeSessionIdForNoticeRef.current);
+    feedback.notice({
+      tone,
+      message: t(
+        fromOtherSession ? "chatPage.shellJobTerminal.otherSessionNotice" : "chatPage.shellJobTerminal.notice",
+        { command: event.command, status: statusText, jobId: event.jobId },
+      ),
+    });
+  }, [feedback, t]);
+  useEffect(() => {
+    activeSessionIdForNoticeRef.current = activeSessionId;
+  }, [activeSessionId]);
+  useEffect(() => {
+    // ref 只在提交后更新，避免并发渲染期写入导致订阅回调读到过期 busy
+    interactionBusyRef.current = interactionBusy;
+    if (!interactionBusy && pendingShellJobNoticeRef.current) {
+      const pending = pendingShellJobNoticeRef.current;
+      pendingShellJobNoticeRef.current = null;
+      showShellJobTerminalNotice(pending);
+    }
+  }, [interactionBusy, showShellJobTerminalNotice]);
+  useEffect(() => {
+    const api = window.shellJobEvents;
+    if (!api) return;
+    const off = api.onTerminal((event) => {
+      if (interactionBusyRef.current) {
+        pendingShellJobNoticeRef.current = event;
+        return;
+      }
+      showShellJobTerminalNotice(event);
+    });
+    return off;
+  }, [showShellJobTerminalNotice]);
   const {
     attachments,
     attachmentBusy,

@@ -18,6 +18,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { app } from "electron";
 import { logger, LogTag } from "../../../logger";
+import type { ShellJobTerminalEvent } from "../../../../shared/shell-job-terminal";
 
 // ── 常量 ─────────────────────────────────────────────
 /** 单任务日志上限：stdout+stderr 合计 64MB，超限杀进程树并判 failed */
@@ -49,6 +50,8 @@ export interface ShellSpawnSpec {
 interface ShellJob {
   jobId: string;
   command: string;
+  /** 触发会话 ID（#182 通知归属；旧调用方不传时为 null） */
+  sessionId: string | null;
   shell: string;
   status: ShellJobStatus;
   /** 仅 exited 状态有意义（自然退出的退出码，可为非 0）；被终止的任务一律 null */
@@ -91,6 +94,22 @@ export interface ShellJobSnapshot {
 const jobs = new Map<string, ShellJob>();
 let jobCounter = 0;
 let lifecycleInstalled = false;
+
+/** 后台任务终态事件（#182）：settleJob 唯一入口发出，一次一个任务。
+ * 事件类型定义在 shared（main / preload / renderer 共用），订阅方
+ * （shell-wake-service）负责护栏与 renderer 通知；manager 只管事实。 */
+const terminalSubscribers = new Set<(evt: ShellJobTerminalEvent) => void>();
+
+/** 订阅后台任务终态；返回反注册函数。settleJob 先到先得语义下每任务至多一发。 */
+export function subscribeShellJobTerminal(cb: (evt: ShellJobTerminalEvent) => void): () => void {
+  terminalSubscribers.add(cb);
+  return () => terminalSubscribers.delete(cb);
+}
+
+/** 应用退出/测试隔离用：清空订阅（先停派发再清理的资源顺序约定）。 */
+export function clearShellJobTerminalSubscribers(): void {
+  terminalSubscribers.clear();
+}
 
 /** 可靠终止进程树。Windows 上 child.kill("SIGKILL") 只杀直接子进程，杀不掉孙进程。 */
 export function killTree(child: ChildProcess | undefined | null): void {
@@ -166,6 +185,20 @@ function settleJob(
   for (const wake of job.terminalWaiters) wake();
   job.terminalWaiters.clear();
   logger.info(LogTag.BuiltinTools, `[shell_job] ${job.jobId} → ${status}${job.reason ? ` (${job.reason})` : ""} bytes=${job.totalBytes}`);
+  // 终态事件派发（#182）：同步逐个调用，订阅方异常不影响其余订阅与既有流程
+  if (terminalSubscribers.size > 0) {
+    const evt: ShellJobTerminalEvent = {
+      jobId: job.jobId,
+      status,
+      exitCode: job.exitCode,
+      reason: job.reason,
+      command: job.command,
+      sessionId: job.sessionId,
+    };
+    for (const cb of terminalSubscribers) {
+      try { cb(evt); } catch (err) { logger.warn(LogTag.BuiltinTools, "[shell_job] terminal subscriber error:", err); }
+    }
+  }
 }
 
 /** 输出追加：计数 → 写盘 → 超限检查。终止后到达的残留 chunk 直接丢弃。 */
@@ -229,6 +262,8 @@ export function startShellJob(opts: {
   totalMs?: number;
   /** 日志目录（测试注入用）；缺省 userData/shell-jobs */
   logDir?: string;
+  /** 触发会话 ID（来自 ToolContext.conversationId，供终态通知标注归属） */
+  sessionId?: string | null;
   /** 单任务日志上限（测试注入用）；缺省 64MB 生产常量 */
   logMaxBytes?: number;
 }): { jobId: string; logFile: string } {
@@ -252,6 +287,7 @@ export function startShellJob(opts: {
   const job: ShellJob = {
     jobId,
     command: opts.command,
+    sessionId: opts.sessionId ?? null,
     shell: opts.shell,
     status: "running",
     exitCode: null,

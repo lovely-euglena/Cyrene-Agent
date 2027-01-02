@@ -82,6 +82,15 @@
     }
   },
   "chatPage": {
+    "shellJobTerminal": {
+      "done": "completed",
+      "exited": "exited (exitCode={{exitCode}})",
+      "stopped": "terminated",
+      "timedOut": "timed out",
+      "failed": "failed",
+      "notice": "Background task {{command}} {{status}} ({{jobId}}) — ask me to check the result if needed",
+      "otherSessionNotice": "Background task {{command}} {{status}} ({{jobId}}) from another conversation — switch back and ask me to check the result"
+    },
     "scrollToBottom": "Scroll to bottom",
     "screenshotAttachmentName": "screenshot_{{ts}}.png",
     "pastedImageAttachmentName": "pasted-image_{{ts}}.png",

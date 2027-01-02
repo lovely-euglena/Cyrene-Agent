@@ -612,5 +612,7 @@ export const IPC = {
   NEWS_GET: "news:get",
   /** 主进程拉到新版本时反向推送给窗口，渲染端据此更新未读提示 */
   NEWS_UPDATED: "news:updated",
+  /** 后台 Shell 任务终态通知（#182）：主进程广播，渲染端做轻提示 */
+  SHELL_JOB_TERMINAL: "shell-job:terminal",
 
 } as const;

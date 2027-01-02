@@ -227,6 +227,7 @@ declare global {
     };
     system?: SystemApi;
     news?: import("../shared/news-types").NewsApi;
+    shellJobEvents?: import("../shared/shell-job-terminal").ShellJobEventsApi;
     review?: ReviewApi;
     workspaceFiles?: WorkspaceFilesApi;
     openInApp?: OpenInAppApi;
