@@ -177,6 +177,19 @@ describe("describePendingAttachment", () => {
       expect(image.mime).toBe("image/jpeg");
     }
   });
+
+  it("已知非图片扩展名不被渲染层 image/* MIME 改判", () => {
+    expect(describePendingAttachment(fixture("icon.svg"), "image/svg+xml")).toMatchObject({
+      name: "icon.svg",
+      kind: "document",
+      status: "pending",
+    });
+    expect(describePendingAttachment(fixture("favicon.ico"), "image/x-icon")).toMatchObject({
+      name: "favicon.ico",
+      kind: "unsupported",
+      status: "error",
+    });
+  });
 });
 
 // ── ingestOneFile ──

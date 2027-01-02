@@ -287,9 +287,15 @@ describe("chat ingest IPC contract", () => {
     return handler;
   }
 
-  it("accepts preload {path,mime} payload and returns an image attachment for png", async () => {
+  type IngestedAttachment = Record<string, unknown> & { previewUrl?: string };
+
+  async function runIngest(payload: unknown): Promise<IngestedAttachment[]> {
     const handler = await ingestHandler();
-    const result = await handler({}, [{ path: "C:/tmp/photo.png", mime: "image/png" }]);
+    return await handler({}, payload) as IngestedAttachment[];
+  }
+
+  it("accepts preload {path,mime} payload and returns an image attachment for png", async () => {
+    const result = await runIngest([{ path: "C:/tmp/photo.png", mime: "image/png" }]);
 
     expect(result).toEqual([
       expect.objectContaining({
@@ -304,8 +310,7 @@ describe("chat ingest IPC contract", () => {
   });
 
   it("forwards the preload MIME as a fallback for extensionless image paths", async () => {
-    const handler = await ingestHandler();
-    const result = await handler({}, [{ path: "C:/tmp/clipboard-image", mime: "image/png" }]);
+    const result = await runIngest([{ path: "C:/tmp/clipboard-image", mime: "image/png" }]);
 
     expect(result).toEqual([
       expect.objectContaining({
@@ -318,8 +323,7 @@ describe("chat ingest IPC contract", () => {
   });
 
   it("returns status error for unsupported archives from preload payload", async () => {
-    const handler = await ingestHandler();
-    const result = await handler({}, [{ path: "C:/tmp/archive.zip", mime: "application/zip" }]);
+    const result = await runIngest([{ path: "C:/tmp/archive.zip", mime: "application/zip" }]);
 
     expect(result).toEqual([
       expect.objectContaining({
@@ -332,26 +336,47 @@ describe("chat ingest IPC contract", () => {
     ]);
   });
 
-  it("keeps legacy string[] input and drops malformed or empty entries", async () => {
-    const handler = await ingestHandler();
-    const result = await handler({}, [
+  it("keeps known non-image extensions authoritative even when renderer reports image MIME", async () => {
+    const svg = await runIngest([{ path: "C:/tmp/icon.svg", mime: "image/svg+xml" }]);
+    expect(svg).toEqual([
+      expect.objectContaining({
+        name: "icon.svg",
+        kind: "document",
+        status: "pending",
+      }),
+    ]);
+
+    const ico = await runIngest([{ path: "C:/tmp/favicon.ico", mime: "image/x-icon" }]);
+    expect(ico).toEqual([
+      expect.objectContaining({
+        name: "favicon.ico",
+        kind: "unsupported",
+        status: "error",
+        reason: expect.stringContaining(".ico"),
+      }),
+    ]);
+  });
+
+  it("keeps legacy string[] input and drops malformed or empty/whitespace entries", async () => {
+    const result = await runIngest([
       "C:/tmp/notes.md",
       "",
+      "   ",
       null,
       { path: "" },
+      { path: "   " },
       { mime: "image/png" },
       { path: 123 },
-      { path: "C:/tmp/photo.jpg", mime: "  image/jpeg  " },
+      { path: " C:/tmp/photo.jpg ", mime: "  image/jpeg  " },
     ]);
 
     expect(result).toHaveLength(2);
     expect(result[0]).toMatchObject({ name: "notes.md", kind: "document", status: "pending" });
-    expect(result[1]).toMatchObject({ name: "photo.jpg", kind: "image", mime: "image/jpeg" });
+    expect(result[1]).toMatchObject({ name: "photo.jpg", kind: "image", filePath: "C:/tmp/photo.jpg", mime: "image/jpeg" });
   });
 
   it("returns an empty list when no valid entries remain", async () => {
-    const handler = await ingestHandler();
-    expect(await handler({}, [])).toEqual([]);
-    expect(await handler({}, [{ path: "" }, { mime: "image/png" }])).toEqual([]);
+    expect(await runIngest([])).toEqual([]);
+    expect(await runIngest([{ path: "" }, { path: "  " }, "  ", { mime: "image/png" }])).toEqual([]);
   });
 });

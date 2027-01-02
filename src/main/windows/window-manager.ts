@@ -31,7 +31,7 @@ export interface WindowManagerOptions {
   persistPetWindowPosition: (position: { x: number; y: number }) => void;
   /** 读取持久化的 petVisible（幂等判断；注入避免反向依赖完整设置门面）。 */
   loadPetVisible: () => boolean;
-  /** 字段级回写 petVisible（避免全量回显触发无关保存副作用）。 */
+  /** 字段级回写 petVisible（不展开全量配置；saveGeneralSettings 自身仍会持久化并同步通知）。 */
   savePetVisible: (visible: boolean) => void;
 }
 
@@ -108,15 +108,26 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     return petWindow;
   }
 
+  // 窗口侧回写触发的同步设置通知会进入 lifecycle 的 applyGeneralSettings；该路径
+  // 正在执行的显隐动作已由窗口侧完成，需抑制重入的 show/hide（否则懒建窗口会在
+  // ready-to-show 前被提前 show，或同一次 toggle 执行两遍 hide/show）。
+  let petVisibilityPersistInFlight = false;
+
   /**
    * 桌宠显隐回写通用设置（IKLZKS-B）：托盘 toggle 与设置页开关共用同一持久状态
    * （设置页保存经 lifecycle 调 show/hide，值相同时由下面幂等提前返回）。
-   * 幂等：值未变化不落盘；lifecycle 侧 diff 相同值不再触发窗口操作，无循环。
+   * 幂等：值未变化不落盘；disclaimer 未同意/已过期时维持隐藏语义，不覆盖持久值。
    */
   function persistPetVisible(visible: boolean): void {
+    if (!hasCurrentDisclaimerConsent()) return;
     try {
       if (options.loadPetVisible() === visible) return;
-      options.savePetVisible(visible);
+      petVisibilityPersistInFlight = true;
+      try {
+        options.savePetVisible(visible);
+      } finally {
+        petVisibilityPersistInFlight = false;
+      }
     } catch (error) {
       console.error("[Cyrene] persist petVisible failed:", error instanceof Error ? error.message : error);
     }
@@ -199,6 +210,8 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     window.on("hide", () => schedulePetWindowResourceRelease(window));
     window.on("show", cancelPetWindowResourceRelease);
     window.on("closed", () => {
+      // OS 关闭（Alt+F4）/程序化 destroy/退出统一走这里，仅清理引用与资源，不回写
+      // petVisible（无法可靠区分退出与用户关闭）；持久化只由托盘 toggle 与设置页触发。
       cancelPetWindowResourceRelease();
       petWindowMoveController.dispose();
       const wasCurrentPetWindow = petWindow === window;
@@ -324,6 +337,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     createCallWindow,
 
     showPetWindow(): void {
+      if (petVisibilityPersistInFlight) return;
       if (!hasCurrentDisclaimerConsent()) {
         this.hidePetWindow();
         return;
@@ -339,6 +353,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
       persistPetVisible(true);
     },
     hidePetWindow(): void {
+      if (petVisibilityPersistInFlight) return;
       const win = getUsablePetWindow();
       if (!win) return;
       // hide 触发 setPetWindow 的延迟回收：30s 内再次显示则取消，否则销毁窗口
@@ -347,6 +362,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
       persistPetVisible(false);
     },
     togglePetWindow(): void {
+      if (petVisibilityPersistInFlight) return;
       if (!hasCurrentDisclaimerConsent()) {
         this.hidePetWindow();
         return;

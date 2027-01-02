@@ -184,13 +184,18 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
     // 旧调用方/测试可能发送 string[]；两种输入都接受，空路径与非法元素丢弃。
     const list = Array.isArray(paths)
       ? paths.flatMap((entry): Array<{ path: string; mime?: string }> => {
-        if (typeof entry === "string") return entry ? [{ path: entry }] : [];
+        if (typeof entry === "string") {
+          const trimmed = entry.trim();
+          return trimmed ? [{ path: trimmed }] : [];
+        }
         if (!entry || typeof entry !== "object") return [];
         const rawPath = (entry as { path?: unknown }).path;
-        if (typeof rawPath !== "string" || !rawPath) return [];
+        if (typeof rawPath !== "string") return [];
+        const filePath = rawPath.trim();
+        if (!filePath) return [];
         const rawMime = (entry as { mime?: unknown }).mime;
         const mime = typeof rawMime === "string" && rawMime.trim() ? rawMime.trim() : undefined;
-        return [{ path: rawPath, mime }];
+        return [{ path: filePath, mime }];
       })
       : [];
     if (list.length === 0) return [];

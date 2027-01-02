@@ -111,17 +111,22 @@ export function isDocumentExt(ext: string): boolean {
   return normalized === "" || isTextExt(normalized) || isPandocExt(normalized);
 }
 
-/** 拖入阶段的 pending 附件描述：图片按「扩展名或 MIME」判定，与渲染端预览口径一致。 */
+/**
+ * 拖入阶段的 pending 附件描述：图片优先按扩展名判定；仅无扩展名（如截图工具产物）时
+ * 才用调用方传入的 MIME 兜底，避免渲染层自报值改写已知扩展名（.svg / .ico 等）的分类。
+ */
 export function describePendingAttachment(filePath: string, mime?: string): Attachment {
   const ext = path.extname(filePath).toLowerCase();
   const name = path.basename(filePath);
-  if (isImageExt(ext) || (typeof mime === "string" && mime.startsWith("image/"))) {
+  const imageExt = isImageExt(ext);
+  const mimeFallback = !ext && typeof mime === "string" && mime.toLowerCase().startsWith("image/");
+  if (imageExt || mimeFallback) {
     return {
       name,
       kind: "image",
       filePath,
-      // 扩展名优先；无扩展名（如截图工具产物）时用调用方传入的 MIME
-      mime: isImageExt(ext) ? getMimeFromExt(ext) : (mime ?? getMimeFromExt(ext)),
+      // 扩展名优先；无扩展名时用调用方传入的 MIME
+      mime: imageExt ? getMimeFromExt(ext) : (mime ?? getMimeFromExt(ext)),
       previewUrl: pathToFileURL(filePath).toString(),
       status: "pending",
     };

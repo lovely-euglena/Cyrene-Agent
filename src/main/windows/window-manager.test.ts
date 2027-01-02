@@ -348,4 +348,20 @@ describe("window-manager · 桌宠显隐持久化回写（IKLZKS-B）", () => {
     expect(savePetVisible).not.toHaveBeenCalled();
     manager.dispose();
   });
+
+  it("disclaimer 过期且已有窗口时 show/toggle 不覆盖持久 petVisible", () => {
+    const { manager, savePetVisible } = makePersistentManager({
+      initialVisible: true,
+      disclaimerAcceptedVersion: "old",
+    });
+    const win = manager.createPetWindow();
+    win.emit("ready-to-show");
+
+    manager.showPetWindow();
+    expect(savePetVisible).not.toHaveBeenCalled();
+    manager.togglePetWindow();
+    expect(savePetVisible).not.toHaveBeenCalled();
+    expect(win.hide).toHaveBeenCalled();
+    manager.dispose();
+  });
 });
