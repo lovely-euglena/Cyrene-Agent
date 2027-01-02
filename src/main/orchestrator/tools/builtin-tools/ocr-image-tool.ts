@@ -115,7 +115,7 @@ export const ocrImageTool: ToolDefinition = {
     "- 需要文字位置时传 positions=true（返回每行/每词的像素坐标）\n" +
     "- 未配置视觉模型，但只想拿到图里的文字\n\n" +
     "不要用于：\n" +
-    "- 需要理解/描述画面内容、回答关于图片的问题 → read_image（视觉模型）\n" +
+    "- 需要理解/描述画面内容、回答关于图片的问题 → read_image（多模态主模型直发或视觉模型转述）\n" +
     "- 读文本文件 → read_file\n" +
     "- 网络图片 → 先用 download_file 下载到本地再调用\n\n" +
     "参数：path (必填，绝对路径)；lang (可选，语言标签如 zh-Hans-CN，默认跟随设置)；positions (可选，是否返回坐标，默认 false)。",

@@ -15,8 +15,8 @@
 5. **迁移一次性清完**：三层历史判定收敛为一次持久化迁移
 
 非目标（本期不做）：
-- 工具结果直返 image block（列为后续可选阶段）
-- bmp/svg 转码归一化（本期统一为"格式不一致时明确拒绝"）
+- ~~工具结果直返 image block~~（原列为后续可选阶段，已在 PR #149 / IKLRQH 实现：多模态主模型经 contextRef 侧信道直发 tool 图片，支持 OpenAI/Anthropic；responses 等不支持 tool 图片的 transport 走独立 VLM 转述）
+- bmp/svg 转码归一化（本期统一为"格式不一致时明确拒绝"；PR #149 对多模态直发按 MIME 门控，bmp/svg 有独立 VLM 时回退转述，否则返回可操作拒绝原因，仍不做转码）
 - moments / channels 语义合并（保持直发，仅接入统一路由判定）
 
 ---
@@ -197,9 +197,19 @@ return captionImageSafe(filePath, vision);
 3. 更新 `model-settings.vision.test.ts`：迁移用例改为"旧配置 → 迁移后快照断言"
 4. **验证**：全量 `npx vitest run`；手工用一份带 `syncWithMain` 的旧 settings 文件启动，确认迁移后文件内容正确、重启不再走迁移分支
 
-### 阶段 6（可选，另立方案）：工具结果直返 image block
+### 阶段 6（已实现，PR #149 / IKLRQH）：工具结果直返 image block
 
-多模态主模型 + `read_image` 时工具结果直接带图（需改 tool-registry 的返回类型为 string | content blocks），彻底解决"转述精度卡死"问题。涉及面广，本期不做。
+多模态主模型 + `read_image` / `read_image_url` / `browser_screenshot` 时工具结果经 `contextRef`（15 分钟 TTL、一次性消费、字节/数量上限）侧信道投图，在 harness `tool-round` 解析 `[图片直发:ctx_xxx]` 标记并升级为 `text + image_url` 内容块。状态更新（PR #149）：
+
+- 路由：`resolveToolImageDelivery(settings, { mime? })` 统一处理三态：
+  - 多模态 + `openai` / `auto`：直发（服务端 400 时 harness 剥图转独立 VLM 重试一次）。
+  - 多模态 + `responses`：tool output 为纯文本，已配独立 VLM → caption，否则带人话原因 reject。
+  - 多模态 + `anthropic`：已配独立 VLM 优先 caption（兼容端点不保证支持 `tool_result` 图片块），未配时原生直发。
+  - 纯文本主模型：已配独立 VLM → caption，否则 reject。
+  - bmp/svg 等非直发白名单 MIME：有独立 VLM → caption，否则带原因 reject（不做转码）。
+- 协议：OpenAI 兼容协议把同轮全部 tool 消息连续输出后，将图片收拢为紧随其后的一条 user 多模态消息；Anthropic `tool_result.content` 原生块数组；tool result 保留 `outcome` 等 `modelObservation` 字段，标记全量解析并移除。
+- 生命周期与隐私：引用按 run/conversation 终态清理；transcript / 任务会话持久化替换 data URL 为文本占位；摘要/压缩输入剥离图片 base64 只留占位；工具与降级链读取会话/子任务已解析的模型设置（`ToolContext.imageRouteSettings`），不再自行读取默认档案。
+- 已知边界：Anthropic 兼容端点对 `tool_result` 带图的实际支持、OpenAI 兼容层对 tool 后 user 消息的容忍度待真网/实机验证（见 PR #149 剩余缺口）。
 
 ---
 
