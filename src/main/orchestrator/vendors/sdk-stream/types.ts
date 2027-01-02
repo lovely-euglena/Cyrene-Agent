@@ -25,6 +25,11 @@ export function isContentProgressDelta(delta: UnifiedStreamDelta): boolean {
     case "usage":
     case "finish":
       return false;
+    default: {
+      // 新增 UnifiedStreamDelta 类型时在此处触发编译错误，避免静默返回 undefined。
+      const _exhaustive: never = delta;
+      return _exhaustive;
+    }
   }
 }
 

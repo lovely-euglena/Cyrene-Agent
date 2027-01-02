@@ -149,9 +149,13 @@ describe("callLLM retries", () => {
         ...harnessConfig, modelRequestIdleTimeoutMs: 100, modelRequestMaxRetries: 0,
       }).then((response) => ({ response }), (error) => ({ error }));
 
-      await vi.advanceTimersByTimeAsync(950);
+      // idle=100ms → 上限 800ms；上限内先确认请求尚未被提前终止（审查 P2-2）。
+      await vi.advanceTimersByTimeAsync(500);
       let settled = false;
       void outcome.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(450);
       await vi.advanceTimersByTimeAsync(0);
       expect(settled).toBe(true);
       expect(await outcome).toMatchObject({ error: { code: "E_MODEL_REQUEST_TIMEOUT" } });
