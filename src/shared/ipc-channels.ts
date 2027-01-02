@@ -28,6 +28,11 @@ export interface SpeechInputCommitResult {
   error?: { code: string; message: string };
 }
 
+/** CHAT_PASTE_FILES 结果：区分剪贴板读取失败与「没有可识别的文件」（ok=true + 空数组）。 */
+export type PasteClipboardFilesResult =
+  | { ok: true; attachments: unknown[] }
+  | { ok: false; error: string };
+
 export const IPC = {
   // pet window
   WINDOW_MINIMIZE: "window:minimize",

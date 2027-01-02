@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => unknown>(),
   sessions: new Map<string, { id: string; modelProfileId?: string; model?: string }>(),
   clipboard: {
-    availableFormats: vi.fn((): string[] => []),
     read: vi.fn((_format: string): string => ""),
   },
   settings: {
@@ -330,7 +329,6 @@ describe("CHAT_PASTE_FILES（!136 审查 P1-2/P1-7）", () => {
   beforeEach(() => {
     vi.resetModules();
     mocks.handlers.clear();
-    mocks.clipboard.availableFormats.mockReset().mockReturnValue([]);
     mocks.clipboard.read.mockReset().mockReturnValue("");
   });
 
@@ -353,15 +351,17 @@ describe("CHAT_PASTE_FILES（!136 审查 P1-2/P1-7）", () => {
     return { handler, chatWindow };
   }
 
-  it("仅聊天窗口 sender 可调用；其他窗口返回空且不读取剪贴板", async () => {
+  it("仅聊天窗口 sender 可调用；其他窗口返回 forbidden 且不读取剪贴板", async () => {
     const { handler, chatWindow } = await registerWithChatWindow();
-    await expect(handler({ sender: {} } as never)).resolves.toEqual([]);
-    expect(mocks.clipboard.availableFormats).not.toHaveBeenCalled();
+    await expect(handler({ sender: {} } as never)).resolves.toEqual({ ok: false, error: "forbidden" });
     expect(mocks.clipboard.read).not.toHaveBeenCalled();
 
-    await expect(handler({ sender: chatWindow.webContents } as never)).resolves.toEqual([]);
-    expect(mocks.clipboard.availableFormats).toHaveBeenCalledTimes(1);
-    expect(mocks.clipboard.read).not.toHaveBeenCalled();
+    await expect(handler({ sender: chatWindow.webContents } as never)).resolves.toEqual({
+      ok: true,
+      attachments: [],
+    });
+    expect(mocks.clipboard.read).toHaveBeenCalledTimes(1);
+    expect(mocks.clipboard.read).toHaveBeenCalledWith("text/uri-list");
   });
 
   it("读取 file:// URI 文件并去重，忽略非 file URI、目录与缺失文件", async () => {
@@ -382,16 +382,35 @@ describe("CHAT_PASTE_FILES（!136 审查 P1-2/P1-7）", () => {
       "https://example.com/a.txt",
       pathToFileURL(path.join(dir, "missing.txt")).toString(),
     ].join("\r\n");
-    mocks.clipboard.availableFormats.mockReturnValue(["text/plain", "text/uri-list"]);
     mocks.clipboard.read.mockImplementation((format) => format === "text/uri-list" ? uriList : "");
 
     const { handler, chatWindow } = await registerWithChatWindow();
-    const result = await handler({ sender: chatWindow.webContents } as never) as Array<{ name: string; kind: string }>;
+    const result = await handler({ sender: chatWindow.webContents } as never) as {
+      ok: boolean;
+      attachments: Array<{ name: string; kind: string }>;
+    };
 
-    expect(result.map((item) => ({ name: item.name, kind: item.kind }))).toEqual([
+    expect(result.ok).toBe(true);
+    expect(result.attachments.map((item) => ({ name: item.name, kind: item.kind }))).toEqual([
       { name: "a.txt", kind: "document" },
       { name: "pic.png", kind: "image" },
     ]);
     expect(mocks.clipboard.read).toHaveBeenCalledWith("text/uri-list");
+  });
+
+  it("剪贴板读取失败返回 ok=false 与错误信息，不与空结果混淆（审查 P2-1）", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { handler, chatWindow } = await registerWithChatWindow();
+      mocks.clipboard.read.mockImplementationOnce(() => {
+        throw new Error("read denied");
+      });
+      await expect(handler({ sender: chatWindow.webContents } as never)).resolves.toEqual({
+        ok: false,
+        error: "read denied",
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

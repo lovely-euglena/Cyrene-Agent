@@ -135,7 +135,7 @@ function startRequest(fixture: StreamFixture, options: { signal?: AbortSignal; t
     config, timeoutMs: options.totalTimeoutMs ?? 0, signal: attempt.signal,
     onStreamActivity: attempt.onStreamActivity,
     onDelta(delta) {
-      attempt.onStreamActivity();
+      attempt.onProtocolDelta();
       if ((delta.type === "text_delta" || delta.type === "reasoning_delta") && delta.delta) {
         visible += delta.delta;
         attempt.onVisibleDelta();

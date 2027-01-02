@@ -96,6 +96,39 @@ describe("callLLM retries", () => {
     }
   });
 
+  it("无可见文本但持续工具调用协议增量时可跨过 idle×8 保活上限", async () => {
+    vi.useFakeTimers();
+    try {
+      fakeStreamChat.mockImplementationOnce((input) => new Promise((resolve, reject) => {
+        const onAbort = () => reject(new DOMException("aborted", "AbortError"));
+        input.signal.addEventListener("abort", onAbort, { once: true });
+        const activity = setInterval(() => input.onStreamActivity?.(), 40);
+        const toolDelta = setInterval(() => {
+          input.onDelta?.({ type: "tool_call_arguments_delta", index: 0, delta: "{}" });
+        }, 60);
+        const finish = setTimeout(() => {
+          clearInterval(activity);
+          clearInterval(toolDelta);
+          input.signal.removeEventListener("abort", onAbort);
+          resolve(makeResponse("done"));
+        }, 1200);
+        input.signal.addEventListener("abort", () => {
+          clearInterval(activity);
+          clearInterval(toolDelta);
+          clearTimeout(finish);
+        }, { once: true });
+      }));
+      const outcome = callLLM(vendorConfig, promptLayers, messages, [], {
+        ...harnessConfig, modelRequestIdleTimeoutMs: 100, modelRequestMaxRetries: 0,
+      }).then((response) => ({ response }), (error) => ({ error }));
+
+      await vi.advanceTimersByTimeAsync(1300);
+      expect(await outcome).toMatchObject({ response: { text: "done" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("retries a MiniMax-style 529 even when its vendor code is classified as unknown", async () => {
     const minimax529 = new AgentRuntimeError("E_MODEL_REQUEST_FAILED", "HTTP 529 server_error", {
       modelFailure: { provider: "minimax", model: "MiniMax-M3", category: "UNKNOWN", status: 529, vendorCode: "server_error" },

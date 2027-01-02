@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { ComposerAttachment } from "../components/ChatComposer";
 import { t } from "../../../i18n";
-import type { ScreenshotInsertPayload } from "../../../../../shared/ipc-channels";
+import type { PasteClipboardFilesResult, ScreenshotInsertPayload } from "../../../../../shared/ipc-channels";
 import type { BrowserElementSelection } from "../../../../../shared/browser-panel-types";
 import { arrayBufferToBase64, containsFiles, PASTE_IMAGE_MAX_BYTES } from "../pages/attachment-utils";
 import { useFeedback } from "../../../components/feedback/FeedbackProvider";
@@ -9,7 +9,7 @@ import { useFeedback } from "../../../components/feedback/FeedbackProvider";
 /** window.chat 中附件链路用到的子集（桥模式：显式 cast，不依赖全局 Window 声明）。 */
 interface ComposerChatApi {
   ingestDroppedFiles: (files: File[]) => Promise<ComposerAttachment[]>;
-  pasteClipboardFiles?: () => Promise<ComposerAttachment[]>;
+  pasteClipboardFiles?: () => Promise<PasteClipboardFilesResult>;
   saveScreenshotTemp: (base64: string, mime: string) => Promise<{ filePath: string }>;
   startScreenshot: () => Promise<{ ok: boolean; reason?: string } | undefined>;
   onScreenshotInsert: (callback: (data: ScreenshotInsertPayload) => void) => () => void;
@@ -162,7 +162,16 @@ export function useComposerAttachments(input: {
     if (!chat?.pasteClipboardFiles) return;
     setAttachmentBusy(true);
     try {
-      const attachments = await chat.pasteClipboardFiles();
+      const result = await chat.pasteClipboardFiles();
+      if (!result.ok) {
+        // 审查 P2-1：剪贴板读取失败与「没有可识别文件」分开提示，走错误轻提示。
+        feedback.notice({
+          tone: "error",
+          message: t("chatPage.pasteReadFailed", { error: result.error }),
+        });
+        return;
+      }
+      const attachments = result.attachments as ComposerAttachment[];
       if (attachments.length > 0) {
         setAttachmentsByScope((current) => ({
           ...current,

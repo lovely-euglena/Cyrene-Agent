@@ -146,9 +146,12 @@ describe("useComposerAttachments", () => {
   });
 
   it("handlePastedFiles 成功时追加主进程识别出的附件", async () => {
-    chatMock.pasteClipboardFiles.mockResolvedValue([
-      { kind: "document", name: "report.pdf", filePath: "C:/tmp/report.pdf", status: "pending" },
-    ]);
+    chatMock.pasteClipboardFiles.mockResolvedValue({
+      ok: true,
+      attachments: [
+        { kind: "document", name: "report.pdf", filePath: "C:/tmp/report.pdf", status: "pending" },
+      ],
+    });
     await act(async () => {
       await latest.handlePastedFiles();
     });
@@ -159,12 +162,29 @@ describe("useComposerAttachments", () => {
   });
 
   it("handlePastedFiles 空结果给出提示且不追加附件", async () => {
-    chatMock.pasteClipboardFiles.mockResolvedValue([]);
+    chatMock.pasteClipboardFiles.mockResolvedValue({ ok: true, attachments: [] });
     await act(async () => {
       await latest.handlePastedFiles();
     });
     expect(latest.attachments).toHaveLength(0);
     expect(feedbackSpies.notice).toHaveBeenCalledWith(expect.objectContaining({
+      tone: "info",
+      message: t("chatPage.pasteNoFiles"),
+    }));
+    expect(latest.attachmentBusy).toBe(false);
+  });
+
+  it("handlePastedFiles 读取失败走错误提示，不误报「没有可识别文件」（审查 P2-1）", async () => {
+    chatMock.pasteClipboardFiles.mockResolvedValue({ ok: false, error: "clipboard unavailable" });
+    await act(async () => {
+      await latest.handlePastedFiles();
+    });
+    expect(latest.attachments).toHaveLength(0);
+    expect(feedbackSpies.notice).toHaveBeenCalledWith(expect.objectContaining({
+      tone: "error",
+      message: t("chatPage.pasteReadFailed", { error: "clipboard unavailable" }),
+    }));
+    expect(feedbackSpies.notice).not.toHaveBeenCalledWith(expect.objectContaining({
       tone: "info",
       message: t("chatPage.pasteNoFiles"),
     }));

@@ -224,6 +224,47 @@ describe("runChatLoop", () => {
     }
   });
 
+  it("普通聊天持续收到工具调用协议增量可跨过 idle×8 纯保活上限", async () => {
+    vi.useFakeTimers();
+    try {
+      const adapter = new FakeAdapter();
+      const streamChat: NonNullable<ChatLoopOptions["streamChat"]> = (input) => new Promise((resolve, reject) => {
+        const onAbort = () => reject(new DOMException("aborted", "AbortError"));
+        input.signal!.addEventListener("abort", onAbort, { once: true });
+        const activity = setInterval(() => input.onStreamActivity?.(), 4_000);
+        const toolDelta = setInterval(() => {
+          input.onDelta?.({ type: "tool_call_arguments_delta", index: 0, delta: "{}" });
+        }, 5_000);
+        const finish = setTimeout(() => {
+          clearInterval(activity);
+          clearInterval(toolDelta);
+          input.signal!.removeEventListener("abort", onAbort);
+          input.onDelta?.({ type: "text_delta", delta: "done" });
+          resolve(adapter.parseResponse({ text: "done" }));
+        }, 100_000);
+        input.signal!.addEventListener("abort", () => {
+          clearInterval(activity);
+          clearInterval(toolDelta);
+          clearTimeout(finish);
+        }, { once: true });
+      });
+      vi.spyOn(timeoutManager, "getTimeoutSettings").mockReturnValue({
+        ...DEFAULT_TIMEOUT_SETTINGS,
+        modelRequestTimeoutSec: 10,
+      });
+      const outcome = runChatLoop({
+        settings: { provider: "test", baseUrl: "https://test", model: "m", apiKey: "k", contextWindowTokens: 256000, modelRequestMaxRetries: 0 },
+        adapter, messages: [{ role: "user", content: "hi" }], soulSystemBaseContent: "system",
+        timeoutMs: 120_000, fallbackRevealIntervalMs: 0, streamChat,
+      }).then((response) => ({ response }), (error) => ({ error }));
+
+      await vi.advanceTimersByTimeAsync(105_000);
+      expect(await outcome).toMatchObject({ response: { reply: "done" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the chat system prefix stable while appending runtime context as a wire-only suffix", async () => {
     const adapter = new FakeAdapter();
     await runChatLoop({

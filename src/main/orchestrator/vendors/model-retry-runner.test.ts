@@ -109,6 +109,47 @@ describe("runModelRequestWithRetry", () => {
     }
   });
 
+  it("持续协议增量（无可见文本/推理，如长工具调用流）刷新保活上限，不误判空闲超时", async () => {
+    vi.useFakeTimers();
+    try {
+      const { runModelRequestWithRetry } = await loadRunner();
+      let finish: (() => void) | undefined;
+      const pending = runModelRequestWithRetry(({ signal, onStreamActivity, onProtocolDelta }) => new Promise<string>((resolve, reject) => {
+        const activity = setInterval(() => onStreamActivity(), 40);
+        const protocol = setInterval(() => onProtocolDelta(), 60);
+        const cleanup = () => {
+          clearInterval(activity);
+          clearInterval(protocol);
+        };
+        signal.addEventListener("abort", () => {
+          cleanup();
+          reject(new Error("aborted"));
+        }, { once: true });
+        finish = () => {
+          cleanup();
+          resolve("done");
+        };
+      }), {
+        provider: "test", model: "m", maxRetries: 0, idleTimeoutMs: 100,
+      });
+      const outcome = pending.then(
+        (value) => ({ value }),
+        (error) => ({ error }),
+      );
+      // idle×8 = 800ms；持续协议增量 + 原始活动越过 800ms 仍应存活
+      await vi.advanceTimersByTimeAsync(1600);
+      let settled = false;
+      void outcome.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      finish?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await outcome).toMatchObject({ value: "done" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("可见增量重新起算空闲与保活上限", async () => {
     vi.useFakeTimers();
     try {

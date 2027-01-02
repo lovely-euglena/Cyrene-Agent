@@ -176,7 +176,8 @@ export async function callLLM(
         onStreamActivity: attempt.onStreamActivity,
         onDelta: (delta) => {
           receivedStreamDelta = true;
-          attempt.onStreamActivity();
+          // 归一化协议增量（含工具调用片段）刷新保活上限起点。
+          attempt.onProtocolDelta();
           if (delta.type === "reasoning_delta" && delta.delta) {
             attempt.onVisibleDelta();
             onReasoningDelta?.(delta.delta);

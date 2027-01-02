@@ -6,8 +6,10 @@ import { nextModelRetryDelayMs, readRetryAfterMs } from "./model-retry-policy";
 
 export interface ModelRetryAttemptInput {
   signal: AbortSignal;
-  /** 收到响应数据或协议增量时重置空闲超时。 */
+  /** 收到任意非空响应字节（含保活注释/进度事件）时重置空闲超时。 */
   onStreamActivity: () => void;
+  /** 收到归一化协议增量（文本/推理/工具调用片段等）时刷新进度起点并重置空闲超时。 */
+  onProtocolDelta: () => void;
   /** 用户可见文本或推理开始输出后禁止重发。 */
   onVisibleDelta: () => void;
   retryNumber: number;
@@ -86,10 +88,12 @@ export async function runModelRequestWithRetry<T>(
       const controller = new AbortController();
       let idleTimer: ReturnType<typeof setTimeout> | undefined;
       let idleTimedOut = false;
-      // 纯保活上限（审查 !136 P1-3）：无可见输出的保活最多续 idle×8——防供应商/代理
-      // 只发 `: ping` 不出数据时空闲计时被无限重置（Harness 无整轮时钟，此前只能等
-      // 用户取消）。可见输出（delta）重新起算；上限触发后不再重置，让 idle 自然超时
-      // 走失败重试。8 倍 = 60s idle 下 8 分钟纯保活判死，长思考（有推理 delta）不受影响。
+      // 纯保活上限（审查 !136 P1-3/P1-1）：协议增量（文本/推理/工具调用片段等归一化
+      // delta）经 onProtocolDelta 刷新进度起点；仅收到响应字节（SSE 保活注释、ping、
+      // 原生进度事件）时走 onStreamActivity，不刷新起点。无协议增量时保活最多续
+      // idle×8——防供应商/代理只发 `: ping` 不出数据时空闲计时被无限重置（Harness
+      // 无整轮时钟，此前只能等用户取消）。上限触发后不再重置，让 idle 自然超时走
+      // 失败重试；长思考/长工具调用流（有协议增量）不受影响。
       const keepaliveCeilingMs = options.idleTimeoutMs > 0 ? options.idleTimeoutMs * 8 : 0;
       let lastProgressAt = Date.now();
       let attemptSettled = false;
@@ -107,10 +111,13 @@ export async function runModelRequestWithRetry<T>(
         }
       };
       const onStreamActivity = () => resetIdleTimer();
+      const onProtocolDelta = () => {
+        lastProgressAt = Date.now();
+        resetIdleTimer();
+      };
       const onVisibleDelta = () => {
         visibleOutput = true;
-        lastProgressAt = Date.now();
-        onStreamActivity();
+        onProtocolDelta();
         clearStatus();
       };
       options.signal?.addEventListener("abort", onCallerAbort, { once: true });
@@ -118,7 +125,7 @@ export async function runModelRequestWithRetry<T>(
       resetIdleTimer();
 
       try {
-        return await attempt({ signal: controller.signal, onStreamActivity, onVisibleDelta, retryNumber });
+        return await attempt({ signal: controller.signal, onStreamActivity, onProtocolDelta, onVisibleDelta, retryNumber });
       } catch (originalError) {
         if (options.signal?.aborted) throw originalError;
         const error = idleTimedOut

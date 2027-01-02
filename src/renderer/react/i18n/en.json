@@ -107,6 +107,7 @@
     "setWorkspaceFailed": "Failed to set workspace: {{error}}",
     "ingestFilesFailed": "Failed to ingest files: {{error}}",
     "pasteNoFiles": "No recognizable files in the clipboard",
+    "pasteReadFailed": "Failed to read the clipboard: {{error}}",
     "dropNoFiles": "No files were recognized to attach.",
     "pastedImageTooLargeSkipped": "The pasted image is over 20MB, so it was skipped.",
     "pastedImageTooLarge": "The pasted image is over 20MB.",

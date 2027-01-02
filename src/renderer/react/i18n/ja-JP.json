@@ -123,6 +123,7 @@
     "setWorkspaceFailed": "ワークスペースの設定に失敗しました：{{error}}",
     "ingestFilesFailed": "ファイルの取り込みに失敗しました：{{error}}",
     "pasteNoFiles": "クリップボードに認識可能なファイルがありません",
+    "pasteReadFailed": "クリップボードの読み取りに失敗しました：{{error}}",
     "dropNoFiles": "追加できるファイルを認識できませんでした。",
     "pastedImageTooLargeSkipped": "貼り付けた画像が 20MB を超えているため、スキップしました。",
     "pastedImageTooLarge": "貼り付けた画像が 20MB を超えています。",

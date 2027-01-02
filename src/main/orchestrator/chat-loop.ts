@@ -273,7 +273,9 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<AgentLoopRe
       options.onEvent?.({ type: "text_message_content", messageId, delta });
     };
     const onDelta = (delta: UnifiedStreamDelta) => {
-      attempt.onStreamActivity();
+      // 任意归一化增量（含 tool_call_start/arguments_delta/end）都算协议进度，
+      // 不仅依赖原始响应字节，避免长工具调用流被纯保活上限误判超时。
+      attempt.onProtocolDelta();
       if (delta.type === "reasoning_delta" && delta.delta) {
         emittedStreamContent = true;
         attempt.onVisibleDelta();

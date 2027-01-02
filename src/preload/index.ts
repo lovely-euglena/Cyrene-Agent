@@ -3,7 +3,7 @@ import { IPC } from "../shared/ipc-channels";
 import type { QqListenAuthRequirement } from "../shared/qq-listen";
 import type { ApprovalRequest, ApprovalSettledPayload } from "../shared/permission-approval";
 import type { StartTtsRequest, TtsSessionEvent, TtsStartResult } from "../shared/tts-session";
-import type { ScreenshotInsertPayload } from "../shared/ipc-channels";
+import type { PasteClipboardFilesResult, ScreenshotInsertPayload } from "../shared/ipc-channels";
 import type {
   SpeechInputCommitRequest,
   SpeechInputCommitResult,
@@ -100,7 +100,7 @@ const chatApi = {
   },
   processDocuments: (filePaths: string[], query: string) =>
     ipcRenderer.invoke(IPC.CHAT_PROCESS_DOCUMENTS, { filePaths, query }),
-  pasteClipboardFiles: (): Promise<unknown[]> => ipcRenderer.invoke(IPC.CHAT_PASTE_FILES),
+  pasteClipboardFiles: (): Promise<PasteClipboardFilesResult> => ipcRenderer.invoke(IPC.CHAT_PASTE_FILES),
   onDocumentIndexProgress: (callback: (progress: DocumentIndexProgress) => void) => {
     const listener = (_event: unknown, progress: DocumentIndexProgress) => callback(progress);
     ipcRenderer.on(IPC.CHAT_DOCUMENT_INDEX_PROGRESS, listener);

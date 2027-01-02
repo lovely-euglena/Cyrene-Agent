@@ -1,7 +1,7 @@
 import { BrowserWindow, clipboard } from "electron";
 import { stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { IPC } from "../../shared/ipc-channels";
+import { IPC, type PasteClipboardFilesResult } from "../../shared/ipc-channels";
 import { createIpcScope, type IpcScope } from "../application/ipc-scope";
 import { getCapabilityOrOpenAI } from "../orchestrator/vendors";
 import { normalizeReasoningPreference } from "../../shared/reasoning";
@@ -209,10 +209,10 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
     }
   });
 
-  ipc.handle(IPC.CHAT_PASTE_FILES, async (event) => {
+  ipc.handle(IPC.CHAT_PASTE_FILES, async (event): Promise<PasteClipboardFilesResult> => {
     const chatWindow = reactChatWindow;
     if (!chatWindow || chatWindow.isDestroyed() || event.sender !== chatWindow.webContents) {
-      return [];
+      return { ok: false, error: "forbidden" };
     }
     const attachments: ReturnType<typeof describePendingAttachment>[] = [];
     const seenPaths = new Set<string>();
@@ -220,12 +220,13 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
       // Electron 43 兼容（!136 审查 P0）：无参 clipboard.read(): ClipboardItem[] 是 Electron 44
       // 才有的 API——本仓依赖 ^43（d.ts 仅 read(format: string): string），运行时同样拿不到
       // ClipboardItem。本 handler 仅覆盖 URI-list（file://）场景（渲染层已按 hasFileUri 守卫
-      // preventDefault），改用 availableFormats() 探测 + read(format) 单格式读取。Windows 的
-      // CF_HDROP 场景不走此 handler（渲染层 web File 对象直取，见 ChatComposer paste 分支）。
-      // 审查 P1-7：仅聊天窗口可调用，避免其他窗口读取系统剪贴板中的本地文件路径。
-      const formats = clipboard.availableFormats();
-      if (!formats.includes("text/uri-list")) return attachments;
+      // preventDefault），改用 read(format) 单格式读取。实测 Electron 43.7.7 Windows 上
+      // availableFormats() 会漏报 text/uri-list（writeBuffer 写入后返回 []，read 却能读到），
+      // 因此不再用 availableFormats 做前置门禁，直接 read("text/uri-list")（缺失格式返回 ""）。
+      // Windows 的 CF_HDROP 场景不走此 handler（渲染层 web File 对象直取，见 ChatComposer
+      // paste 分支）。审查 P1-7：仅聊天窗口可调用，避免其他窗口读取系统剪贴板中的本地文件路径。
       const uriList = clipboard.read("text/uri-list");
+      if (!uriList) return { ok: true, attachments };
       for (const line of uriList.split(/\r?\n/)) {
         const value = line.trim();
         if (!value || value.startsWith("#")) continue;
@@ -243,9 +244,11 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
         }
       }
     } catch (err: any) {
+      // 审查 P2-1：剪贴板读取失败必须与「没有可识别文件」区分，交由渲染层显示错误提示。
       console.error("[Cyrene] pasteClipboardFiles ERROR:", err?.message || err);
+      return { ok: false, error: err?.message || String(err) };
     }
-    return attachments;
+    return { ok: true, attachments };
   });
 
   ipc.handle(IPC.CHAT_PROCESS_DOCUMENTS, async (event, payload: unknown) => {
