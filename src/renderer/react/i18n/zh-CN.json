@@ -1643,7 +1643,7 @@
       "searchtavily": "Tavily",
       "searchminimax": "MiniMax（需 uvx）",
       "searchanySearch": "AnySearch",
-      "searchdeepseek": "DeepSeek（与对话 API 同 Key）",
+      "searchdeepseek": "DeepSeek（默认复用对话 API Key，也可单独填写）",
       "searchzhipu": "智谱（单独填写 Web Search API Key）",
       "searchKey": "{{provider}} Key",
       "email": "邮件发送",

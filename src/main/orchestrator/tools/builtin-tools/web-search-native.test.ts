@@ -86,4 +86,26 @@ describe("web_search native 轨", () => {
     configure("off");
     await expect(webSearchTool.execute({ query: "x" }, undefined)).rejects.toThrow("E_SEARCH_NOT_ENABLED");
   });
+
+  it("deepseek/zhipu 直接走 TS，不触发 native 固定失败回退（!186 复审 P2-2）", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: async () => ({ results: [], search_result: [] }),
+    } as unknown as Response));
+    vi.stubGlobal("fetch", fetchMock);
+    setSearchConfig(() => "deepseek", () => "", () => "", () => "", () => "ds-key", () => "zp-key");
+    await webSearchTool.execute({ query: "q" }, undefined);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(nativeMocks.calls).toHaveLength(0);
+    expect(nativeMocks.setRuntimeSettings).not.toHaveBeenCalled();
+
+    setSearchConfig(() => "zhipu", () => "", () => "", () => "", () => "ds-key", () => "zp-key");
+    await webSearchTool.execute({ query: "q2" }, undefined);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(nativeMocks.calls).toHaveLength(0);
+    vi.unstubAllGlobals();
+    setSearchConfig(() => "off", () => "", () => "", () => "");
+  });
 });

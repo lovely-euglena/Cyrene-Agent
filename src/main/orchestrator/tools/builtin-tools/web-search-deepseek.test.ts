@@ -68,6 +68,18 @@ describe("deepseekSearch（#173）", () => {
     setSearchConfig(() => "deepseek", () => "", () => "", () => "", () => "");
     await expect(webSearchTool.execute!({ query: "q" }, undefined)).rejects.toThrow("E_SEARCH_KEY_MISSING");
   });
+
+  it("不同 ori_question 不共用缓存，同问题命中缓存（!186 复审 P2-3）", async () => {
+    const fetchMock = vi.fn(async () => makeDsResp([]));
+    vi.stubGlobal("fetch", fetchMock);
+    setSearchConfig(() => "deepseek", () => "", () => "", () => "", () => "k");
+    await webSearchTool.execute!({ query: "天气" }, { userQuery: "北京今天的天气" } as never);
+    await webSearchTool.execute!({ query: "天气" }, { userQuery: "上海今天的天气" } as never);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const cached = JSON.parse(await webSearchTool.execute!({ query: "天气" }, { userQuery: "北京今天的天气" } as never) as string);
+    expect(cached.cached).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("zhipuSearch（#186 扩展）", () => {

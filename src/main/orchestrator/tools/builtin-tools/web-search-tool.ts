@@ -363,7 +363,14 @@ async function executeWebSearch(args: Record<string, unknown>, ctx?: ToolContext
 
   // 缓存命中：标注 cached/cachedAt，让模型自知结果的新鲜度，
   // 回答时效类问题时会带"截至 xx 时间"而不是拿旧缓存当最新
-  const cacheKey = engine + "|" + query.replace(/\s+/g, " ");
+  // DeepSeek 的 ori_question 参与排序，纳入 cacheKey 避免同一 query 不同用户问题复用旧结果（!186 复审 P2-3）
+  const normalizedQuery = query.replace(/\s+/g, " ");
+  const oriQuestion = engine === "deepseek"
+    ? (ctx?.userQuery?.trim().slice(0, DEEPSEEK_ORI_QUESTION_MAX_CHARS) ?? "")
+    : "";
+  const cacheKey = oriQuestion
+    ? `${engine}|${normalizedQuery}|ori:${oriQuestion}`
+    : `${engine}|${normalizedQuery}`;
   const hit = searchCache.get(cacheKey);
   if (hit) {
     return JSON.stringify({
@@ -436,10 +443,16 @@ export const webSearchTool: ToolDefinition = {
     required: ["query"],
   },
   execute: async (args, ctx) => {
+    const engine = searchEngineGetter?.() ?? "off";
+    // 审查 !186 P2-2：C# native 轨只支持 bocha/tavily/anySearch；deepseek/zhipu/off
+    // 直接走 TS，避免每次先固定失败回退并刷 [ToolHost] 警告。
+    if (!NATIVE_WEB_SEARCH_ENGINES.has(engine)) {
+      return executeWebSearch(args, ctx);
+    }
     // 实时下发搜索配置（引擎/各源 key；B1：仅宿主内存驻留，改设置后下一次调用生效）
     nativeToolHost.setRuntimeSettings({
       webSearch: {
-        engine: searchEngineGetter?.() ?? "off",
+        engine,
         bochaKey: searchBochaKeyGetter?.() ?? "",
         tavilyKey: searchTavilyKeyGetter?.() ?? "",
         anySearchKey: searchAnySearchKeyGetter?.() ?? "",

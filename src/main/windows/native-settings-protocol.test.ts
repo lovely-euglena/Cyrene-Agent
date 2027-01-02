@@ -304,6 +304,8 @@ describe("sanitizeNativeCyreneSave / sanitizeNativeStickerAddï¼ˆcyrene section å
       amapKey: "  key-1  ",
       searchEngine: "tavily",
       searchTavilyKey: "tv",
+      searchDeepseekKey: "  ds  ",
+      searchZhipuKey: "  zp  ",
       emailSmtpPort: 587,
       emailEnabled: false,
       playwrightMcpEnabled: true,
@@ -313,10 +315,14 @@ describe("sanitizeNativeCyreneSave / sanitizeNativeStickerAddï¼ˆcyrene section å
       amapKey: "key-1",
       searchEngine: "tavily",
       searchTavilyKey: "tv",
+      searchDeepseekKey: "ds",
+      searchZhipuKey: "zp",
       emailSmtpPort: 587,
       emailEnabled: false,
       playwrightMcpEnabled: true,
     });
+    expect(sanitizeNativePluginsSave({ searchEngine: "deepseek" })).toEqual({ searchEngine: "deepseek" });
+    expect(sanitizeNativePluginsSave({ searchEngine: "zhipu" })).toEqual({ searchEngine: "zhipu" });
     expect(sanitizeNativePluginsSave({
       weatherSource: "bogus",
       searchEngine: "google",

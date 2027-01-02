@@ -29,4 +29,43 @@ describe("web-search 设置归一化（!186 P2-4）", () => {
     expect(ok.searchZhipuKey).toBe("zp-k");
   });
 
+  it("DeepSeek 搜索 key 缺省复用对话渠道 DeepSeek key，显式填写可覆盖（!186 复审 P2-3）", async () => {
+    const { resolveSearchDeepseekKeyFrom } = await import("./settings-facade");
+    const deepseekProvider = "DeepSeek（深度求索）";
+    const chatOnly = {
+      provider: "ChatGPT（OpenAI）",
+      apiKey: "sk-gpt",
+      perProvider: {
+        "ChatGPT（OpenAI）": { baseUrl: "https://api.openai.com/v1", model: "gpt", apiKey: "sk-gpt" },
+      },
+      modelProfiles: [],
+      defaultModelProfileId: undefined,
+    } as never;
+    expect(resolveSearchDeepseekKeyFrom("", chatOnly)).toBe("");
+
+    const withProfile = {
+      ...chatOnly,
+      modelProfiles: [
+        { id: "p-gpt", provider: "ChatGPT（OpenAI）", baseUrl: "", model: "gpt", apiKey: "sk-gpt" },
+        { id: "p-ds", provider: deepseekProvider, baseUrl: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-chat-ds" },
+      ],
+      defaultModelProfileId: "p-gpt",
+    } as never;
+    expect(resolveSearchDeepseekKeyFrom("  ", withProfile)).toBe("sk-chat-ds");
+    expect(resolveSearchDeepseekKeyFrom("sk-custom", withProfile)).toBe("sk-custom");
+
+    const defaultDeepseek = {
+      ...withProfile,
+      perProvider: {
+        ...(withProfile as { perProvider: Record<string, unknown> }).perProvider,
+        [deepseekProvider]: { baseUrl: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-default-ds" },
+      },
+      modelProfiles: [
+        { id: "p-ds", provider: deepseekProvider, baseUrl: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-default-ds" },
+      ],
+      defaultModelProfileId: "p-ds",
+    } as never;
+    expect(resolveSearchDeepseekKeyFrom("", defaultDeepseek)).toBe("sk-default-ds");
+  });
+
 });

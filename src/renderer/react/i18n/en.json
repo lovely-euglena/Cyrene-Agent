@@ -1643,7 +1643,7 @@
       "searchtavily": "Tavily",
       "searchminimax": "MiniMax (uvx required)",
       "searchanySearch": "AnySearch",
-      "searchdeepseek": "DeepSeek (same key as chat API)",
+      "searchdeepseek": "DeepSeek (reuses chat API key by default; override optional)",
       "searchzhipu": "Zhipu (separate Web Search API key)",
       "searchKey": "{{provider}} key",
       "email": "Send email",

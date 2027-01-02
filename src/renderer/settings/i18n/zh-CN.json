@@ -664,11 +664,17 @@
           "engineTavily": "Tavily（海外，AI 友好）",
           "engineMiniMax": "MiniMax（需 uvx）",
           "engineAnySearch": "AnySearch",
+          "engineDeepseek": "DeepSeek（默认复用对话 API Key）",
+          "engineZhipu": "智谱（单独填写 Web Search API Key）",
           "bochaKey": "博查 Key",
           "tavilyKey": "Tavily Key",
           "minimaxKey": "MiniMax Key",
           "anySearchKey": "AnySearch Key",
-          "hint": "选择搜索源后填入对应 Key。MiniMax 需先安装 uvx（Python）。"
+          "deepseekKey": "DeepSeek Key",
+          "deepseekKeyPlaceholder": "留空默认复用对话 API Key",
+          "zhipuKey": "智谱 Web Search API Key",
+          "zhipuKeyPlaceholder": "智谱开放平台 Web Search API Key",
+          "hint": "选择搜索源后填入对应 Key。MiniMax 需先安装 uvx（Python）；DeepSeek 留空时复用对话 API Key。"
         },
         "email": {
           "title": "邮件发送与收信",

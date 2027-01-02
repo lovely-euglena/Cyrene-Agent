@@ -151,6 +151,8 @@ describe("buildPluginsSectionSnapshot", () => {
     searchTavilyKey: "",
     searchMinimaxKey: "",
     searchAnySearchKey: "",
+    searchDeepseekKey: "",
+    searchZhipuKey: "",
     emailEnabled: true,
     emailSmtpHost: "smtp.qq.com",
     emailSmtpPort: 465,
@@ -187,6 +189,21 @@ describe("buildPluginsSectionSnapshot", () => {
     expect(fallback.weatherSource).toBe("open-meteo");
     expect(fallback.searchEngine).toBe("off");
     expect(fallback.permissionLevel).toBe("read-only");
+  });
+
+  it("deepseek/zhipu 引擎与 key 投影不回落 off（!186 复审 P1-2）", () => {
+    const deepseek = buildPluginsSectionSnapshot(
+      { ...base, searchEngine: "deepseek", searchDeepseekKey: "ds-k" },
+      "read-only",
+    );
+    expect(deepseek.searchEngine).toBe("deepseek");
+    expect(deepseek.searchDeepseekKey).toBe("ds-k");
+    const zhipu = buildPluginsSectionSnapshot(
+      { ...base, searchEngine: "zhipu", searchZhipuKey: "zp-k" },
+      "read-only",
+    );
+    expect(zhipu.searchEngine).toBe("zhipu");
+    expect(zhipu.searchZhipuKey).toBe("zp-k");
   });
 });
 

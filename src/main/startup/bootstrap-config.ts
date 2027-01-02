@@ -22,7 +22,7 @@ import { nativeToolHost } from "../orchestrator/tools/native-tool-host";
 import { getDateLocale } from "../locale-context";
 import type { SceneIndex } from "../scene-embedder";
 import { reactChatWindow } from "../windows/window-state";
-import { resolveSearchZhipuKey } from "../settings/settings-facade";
+import { resolveSearchDeepseekKey, resolveSearchZhipuKey } from "../settings/settings-facade";
 
 export interface BootstrapConfigContext {
   loadGeneralSettings: () => GeneralSettings;
@@ -116,7 +116,7 @@ export function bootstrapConfigGetters(ctx: BootstrapConfigContext): void {
     () => loadGeneralSettings().searchBochaKey,
     () => loadGeneralSettings().searchTavilyKey,
     () => loadGeneralSettings().searchAnySearchKey,
-    () => loadGeneralSettings().searchDeepseekKey,
+    () => resolveSearchDeepseekKey(),
     () => resolveSearchZhipuKey(),
   );
 

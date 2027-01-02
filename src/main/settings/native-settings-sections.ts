@@ -287,6 +287,8 @@ export function buildPluginsSectionSnapshot(
       || settings.searchEngine === "tavily"
       || settings.searchEngine === "minimax"
       || settings.searchEngine === "anySearch"
+      || settings.searchEngine === "deepseek"
+      || settings.searchEngine === "zhipu"
       ? settings.searchEngine
       : "off",
     searchBochaKey: str(settings.searchBochaKey),
