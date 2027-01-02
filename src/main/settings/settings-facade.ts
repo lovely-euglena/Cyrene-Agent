@@ -133,7 +133,6 @@ const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
   searchTavilyKey: "",
   searchMinimaxKey: "",
   searchDeepseekKey: "",
-  searchZhipuKey: "",
   searchAnySearchKey: "",
   emailEnabled: false,
   emailSmtpHost: "",
@@ -376,17 +375,14 @@ export function normalizeGeneralSettings(
     travelEnabled: Boolean(input?.travelEnabled),
     playwrightMcpEnabled: Boolean(input?.playwrightMcpEnabled),
     filesystemMcpEnabled: Boolean(input?.filesystemMcpEnabled),
-    // !186 P0：zhipu 补进白名单（SearchBackend 已支持 zhipu，类型声明也已有——
-    // 此处白名单漏项导致选智谱保存必然回落 off，且会静默覆盖已启用的源）。
-    searchEngine: ["off", "bocha", "tavily", "minimax", "anySearch", "deepseek", "zhipu"].includes(String(input?.searchEngine))
-      ? (input!.searchEngine as "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek" | "zhipu")
+    searchEngine: ["off", "bocha", "tavily", "minimax", "anySearch", "deepseek"].includes(String(input?.searchEngine))
+      ? (input!.searchEngine as "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek")
       : "off",
     searchBochaKey: typeof input?.searchBochaKey === "string" ? input.searchBochaKey : "",
     searchTavilyKey: typeof input?.searchTavilyKey === "string" ? input.searchTavilyKey : "",
     searchMinimaxKey: typeof input?.searchMinimaxKey === "string" ? input.searchMinimaxKey : "",
     searchAnySearchKey: typeof input?.searchAnySearchKey === "string" ? input.searchAnySearchKey : "",
     searchDeepseekKey: typeof input?.searchDeepseekKey === "string" ? input.searchDeepseekKey : "",
-    searchZhipuKey: typeof input?.searchZhipuKey === "string" ? input.searchZhipuKey : "",
     emailEnabled: Boolean(input?.emailEnabled),
     emailSmtpHost: typeof input?.emailSmtpHost === "string" ? input.emailSmtpHost : "",
     emailSmtpPort: clampPort(input?.emailSmtpPort, DEFAULT_GENERAL_SETTINGS.emailSmtpPort),
@@ -663,14 +659,6 @@ export function refreshGeneralSettingsFromKeyring(): void {
   if (generalSettingsCache !== null) {
     applyKeyringToGeneralSettings(generalSettingsCache as unknown as Record<string, unknown>);
   }
-}
-
-/** 智谱搜索 key 解析（#186 扩展，!186 审查修正）：只支持自定义 key——
- * bigmodel 的聊天 API key 与 Web Search API key 不通用（不同产品线计费/签发），
- * 原「shared 复用 GLM 聊天 key」语义不成立且 perProvider["glm"] 以 providerId 取键
- * 永远取不到（perProvider 键是厂商显示名"GLM（智谱）"，仓库无 providerId 写入路径）。 */
-export function resolveSearchZhipuKey(): string {
-  return loadGeneralSettings().searchZhipuKey.trim();
 }
 
 function isDeepseekProvider(provider: string): boolean {

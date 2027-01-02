@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// !186 复审回归：React 工具设置页的搜索 key 行必须渲染（此前清理智谱 shared 时误删整行），
-// 且 DeepSeek/智谱引擎的标签与保存字段映射正确。
+// !186 复审回归：React 工具设置页的搜索 key 行必须渲染（此前清理共享 key 逻辑时误删整行），
+// 且 DeepSeek 引擎的标签与保存字段映射正确。
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -50,11 +50,11 @@ describe("ToolSettingsPanel 搜索 key 行（!186 复审回归）", () => {
     const { saveGeneral } = installSettings({
       searchEngine: "deepseek",
       searchDeepseekKey: "sk-existing",
-      searchZhipuKey: "zp-existing",
     });
     const host = await renderPanel();
     expect(host.textContent).not.toContain("settingsPage.tools.searchdeepseek");
     expect(host.textContent).toContain("DeepSeek");
+    expect(host.textContent).toContain("默认复用对话 API Key");
     const input = host.querySelector<HTMLInputElement>('input[type="password"]');
     expect(input?.value).toBe("sk-existing");
     const row = input?.closest(".cy-settings-row");
@@ -62,21 +62,5 @@ describe("ToolSettingsPanel 搜索 key 行（!186 复审回归）", () => {
     expect(button).not.toBeNull();
     await act(async () => { button!.click(); });
     expect(saveGeneral).toHaveBeenCalledWith({ searchDeepseekKey: "sk-existing" });
-  });
-
-  it("智谱引擎显示 key 输入并保存到 searchZhipuKey", async () => {
-    const { saveGeneral } = installSettings({
-      searchEngine: "zhipu",
-      searchDeepseekKey: "",
-      searchZhipuKey: "zp-existing",
-    });
-    const host = await renderPanel();
-    const input = host.querySelector<HTMLInputElement>('input[type="password"]');
-    expect(input?.value).toBe("zp-existing");
-    const row = input?.closest(".cy-settings-row");
-    const button = row?.querySelector<HTMLButtonElement>("button:not(.cy-control-password__toggle)");
-    expect(button).not.toBeNull();
-    await act(async () => { button!.click(); });
-    expect(saveGeneral).toHaveBeenCalledWith({ searchZhipuKey: "zp-existing" });
   });
 });

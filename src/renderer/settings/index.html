@@ -1474,8 +1474,7 @@
                       <option value="tavily"><span data-i18n="panel.plugins.search.engineTavily">Tavily（海外，AI 友好）</span></option>
                       <option value="minimax"><span data-i18n="panel.plugins.search.engineMiniMax">MiniMax（需 uvx）</span></option>
                       <option value="anySearch"><span data-i18n="panel.plugins.search.engineAnySearch">AnySearch</span></option>
-                      <option value="deepseek"><span data-i18n="panel.plugins.search.engineDeepseek">DeepSeek（默认复用对话 API Key）</span></option>
-                      <option value="zhipu"><span data-i18n="panel.plugins.search.engineZhipu">智谱（单独填写 Web Search API Key）</span></option>
+                      <option value="deepseek"><span data-i18n="panel.plugins.search.engineDeepseek">DeepSeek（默认复用对话 API Key，也可单独填写）</span></option>
                     </select>
                   </div>
                   <div class="tts-field" id="search-bocha-row" style="display:none">
@@ -1497,10 +1496,6 @@
                   <div class="tts-field" id="search-deepseek-row" style="display:none">
                     <label for="search-deepseek-key"><span data-i18n="panel.plugins.search.deepseekKey">DeepSeek Key</span></label>
                     <input type="password" id="search-deepseek-key" placeholder="留空默认复用对话 API Key" data-i18n-placeholder="panel.plugins.search.deepseekKeyPlaceholder" autocomplete="off" />
-                  </div>
-                  <div class="tts-field" id="search-zhipu-row" style="display:none">
-                    <label for="search-zhipu-key"><span data-i18n="panel.plugins.search.zhipuKey">智谱 Web Search API Key</span></label>
-                    <input type="password" id="search-zhipu-key" placeholder="智谱开放平台 Web Search API Key" data-i18n-placeholder="panel.plugins.search.zhipuKeyPlaceholder" autocomplete="off" />
                   </div>
                   <p class="user-field-hint" id="search-engine-hint"><span data-i18n="panel.plugins.search.hint">选择搜索源后填入对应 Key。MiniMax 需先安装 uvx（Python）。</span></p>
                 </div>

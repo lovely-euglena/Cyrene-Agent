@@ -1,13 +1,13 @@
 // Search 面板业务逻辑：配置加载 / 保存 / 引擎行可见性同步
 // 从 settings.ts 抽离。依赖 search DOM 引用（./dom）。
-// 多引擎配置：博查 / Tavily / 火山(MiniMax) / AnySearch / DeepSeek / 智谱，按 searchEngine 切换显示对应 key 输入行。
+// 多引擎配置：博查 / Tavily / 火山(MiniMax) / AnySearch / DeepSeek，按 searchEngine 切换显示对应 key 输入行。
 
 import {
   searchEnabledCheckbox, searchConfig, searchEngineSelect,
   searchBochaKeyInput, searchTavilyKeyInput, searchMinimaxKeyInput, searchAnySearchKeyInput,
-  searchDeepseekKeyInput, searchZhipuKeyInput,
+  searchDeepseekKeyInput,
   searchBochaRow, searchTavilyRow, searchMinimaxRow, searchAnySearchRow,
-  searchDeepseekRow, searchZhipuRow,
+  searchDeepseekRow,
 } from "./dom";
 
 const SEARCH_ROW_MAP: Record<string, HTMLElement | null> = {
@@ -16,7 +16,6 @@ const SEARCH_ROW_MAP: Record<string, HTMLElement | null> = {
   minimax: searchMinimaxRow,
   anySearch: searchAnySearchRow,
   deepseek: searchDeepseekRow,
-  zhipu: searchZhipuRow,
 };
 
 const SEARCH_KEY_INPUT_MAP: Record<string, HTMLInputElement | null> = {
@@ -25,7 +24,6 @@ const SEARCH_KEY_INPUT_MAP: Record<string, HTMLInputElement | null> = {
   minimax: searchMinimaxKeyInput,
   anySearch: searchAnySearchKeyInput,
   deepseek: searchDeepseekKeyInput,
-  zhipu: searchZhipuKeyInput,
 };
 
 const SEARCH_KEY_FIELD_MAP: Record<string, string> = {
@@ -34,7 +32,6 @@ const SEARCH_KEY_FIELD_MAP: Record<string, string> = {
   minimax: "searchMinimaxKey",
   anySearch: "searchAnySearchKey",
   deepseek: "searchDeepseekKey",
-  zhipu: "searchZhipuKey",
 };
 
 export function syncSearchConfigVisibility(): void {
@@ -69,7 +66,6 @@ export async function loadSearchConfig(): Promise<void> {
     if (searchMinimaxKeyInput) searchMinimaxKeyInput.value = String(cfg.searchMinimaxKey ?? "");
     if (searchAnySearchKeyInput) searchAnySearchKeyInput.value = String(cfg.searchAnySearchKey ?? "");
     if (searchDeepseekKeyInput) searchDeepseekKeyInput.value = String(cfg.searchDeepseekKey ?? "");
-    if (searchZhipuKeyInput) searchZhipuKeyInput.value = String(cfg.searchZhipuKey ?? "");
     // 开关状态：engine 不是 off 就算启用
     if (searchEnabledCheckbox) searchEnabledCheckbox.checked = engine !== "off";
     syncSearchConfigVisibility();

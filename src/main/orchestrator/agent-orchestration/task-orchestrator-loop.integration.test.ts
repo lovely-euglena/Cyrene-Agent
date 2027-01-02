@@ -54,6 +54,8 @@ vi.mock("../../windows/native-windows-host", async () => {
   const exe = [
     pathMod.join(root, "dotnet/native-windows/bin/Debug/net10.0-windows/cyrene-native.exe"),
     pathMod.join(root, "dotnet/native-windows/bin/Release/net10.0-windows/cyrene-native.exe"),
+    pathMod.join(root, "dotnet/native-windows/bin/Release/net10.0-windows/win-x64/cyrene-native.exe"),
+    pathMod.join(root, "dotnet/native-windows/bin/Release/net10.0-windows/win-x64/publish/cyrene-native.exe"),
   ].find((candidate) => fsMod.existsSync(candidate)) ?? null;
   return { resolveNativeWindowsExe: () => exe };
 });
@@ -62,6 +64,10 @@ import { createTaskOrchestratorRunner, type TaskOrchestrationInput, type TaskOrc
 import type { HarnessStepEnvironment } from "./step-runner";
 import type { ChatMessage, ChatResponse, ToolCall } from "../vendors/types";
 import type { ToolDefinition } from "../tools/registry/tool-registry";
+import { normalizeModelSettings } from "../../settings/model-settings";
+import { normalizeGeneralSettings, resolveSearchDeepseekKeyFrom } from "../../settings/settings-facade";
+import { filterToolsBySearchBackend } from "../search-backend-filter";
+import { clearWebSearchCache, setSearchConfig, webSearchTool } from "../tools/builtin-tools/web-search-tool";
 
 // ── 运行条件 ─────────────────────────────────────────────
 
@@ -69,6 +75,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const EXE = [
   path.join(repoRoot, "dotnet/native-windows/bin/Debug/net10.0-windows/cyrene-native.exe"),
   path.join(repoRoot, "dotnet/native-windows/bin/Release/net10.0-windows/cyrene-native.exe"),
+  path.join(repoRoot, "dotnet/native-windows/bin/Release/net10.0-windows/win-x64/cyrene-native.exe"),
+  path.join(repoRoot, "dotnet/native-windows/bin/Release/net10.0-windows/win-x64/publish/cyrene-native.exe"),
 ].find((candidate) => fs.existsSync(candidate));
 const canRun = process.platform === "win32" && EXE !== undefined;
 const describeLoop = canRun ? describe : describe.skip;
@@ -237,5 +245,68 @@ describeLoop("TaskOrchestratorRunner 端到端循环（真实 cyrene-native）",
     expect(outcome.used).toBe(true);
     if (!outcome.used) return;
     expect(outcome.status).toBe("timeout");
+  }, 20_000);
+
+  it("web_search 设置读取→key 解析→工具过滤→真实循环链路冒烟（DeepSeek，#173）", async () => {
+    const general = normalizeGeneralSettings({ searchEngine: "deepseek", searchDeepseekKey: "" } as never);
+    const model = normalizeModelSettings({
+      provider: "DeepSeek（深度求索）",
+      apiKey: "",
+      perProvider: {
+        "DeepSeek（深度求索）": {
+          baseUrl: "https://api.deepseek.com",
+          model: "deepseek-chat",
+          apiKey: "sk-chat-ds",
+        },
+      },
+    } as never);
+    const resolvedKey = resolveSearchDeepseekKeyFrom(general.searchDeepseekKey, model);
+    expect(resolvedKey).toBe("sk-chat-ds");
+    setSearchConfig(() => general.searchEngine, () => "", () => "", () => "", () => resolvedKey);
+    clearWebSearchCache();
+
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: async () => ({
+        results: [{ title: "DeepSeek 结果", url: "https://example.com/ds", summary: "摘要" }],
+      }),
+    } as unknown as Response));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const filtered = filterToolsBySearchBackend([webSearchTool, makeEchoTool()], general.searchEngine);
+      expect(filtered.map((tool) => tool.id)).toEqual(["web_search", "echo"]);
+      streamChatWithSdkMock.mockClear();
+      vendorQueue.push(
+        assistantResponse("", [{ id: "call-web", name: "web_search", arguments: JSON.stringify({ query: "天气" }) }]),
+        assistantResponse("搜索完成"),
+      );
+
+      const outcome = await runner.run(makeInput({
+        message: "北京今天天气",
+        resolveEnvironment: () => makeEnvironment({ tools: filtered }),
+      }));
+
+      expect(outcome.used).toBe(true);
+      if (!outcome.used) return;
+      expect(outcome.status).toBe("success");
+      expect(outcome.finalAnswer).toBe("搜索完成");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("https://api.deepseek.com/v1/tools/search");
+      expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk-chat-ds");
+      const requestBody = JSON.parse(String(init.body));
+      expect(requestBody.query).toBe("天气");
+      expect(requestBody.ori_question).toBe("北京今天天气");
+      const secondRound = vendorRequestMessages(1);
+      expect(secondRound.some((message) =>
+        message.role === "tool" && messageText(message).includes("DeepSeek 结果"),
+      )).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      setSearchConfig(() => "off", () => "", () => "", () => "");
+      clearWebSearchCache();
+    }
   }, 20_000);
 });

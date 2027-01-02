@@ -28,14 +28,13 @@ let searchBochaKeyGetter: (() => string) | null = null;
 let searchTavilyKeyGetter: (() => string) | null = null;
 let searchAnySearchKeyGetter: (() => string) | null = null;
 let searchDeepseekKeyGetter: (() => string) | null = null;
-let searchZhipuKeyGetter: (() => string) | null = null;
 
 /** DeepSeek 搜索的用户原始问题透传上限（官方规格 1-128 字符）。 */
 const DEEPSEEK_ORI_QUESTION_MAX_CHARS = 128;
 
 /**
  * index.ts 启动时调用，注入搜索引擎/各源key 的读取器。
- * engine: "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek" | "zhipu"
+ * engine: "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek"
  */
 export function setSearchConfig(
   engineGetter: () => string,
@@ -43,14 +42,12 @@ export function setSearchConfig(
   tavilyKeyGetter: () => string,
   anySearchKeyGetter: () => string,
   deepseekKeyGetter?: () => string,
-  zhipuKeyGetter?: () => string,
 ): void {
   searchEngineGetter = engineGetter;
   searchBochaKeyGetter = bochaKeyGetter;
   searchTavilyKeyGetter = tavilyKeyGetter;
   searchAnySearchKeyGetter = anySearchKeyGetter;
   searchDeepseekKeyGetter = deepseekKeyGetter ?? null;
-  searchZhipuKeyGetter = zhipuKeyGetter ?? null;
 }
 
 interface BochaResult {
@@ -148,7 +145,8 @@ async function bochaSearch(query: string, key: string, signal?: AbortSignal): Pr
   }
 }
 
-/** DeepSeek 搜索（#173）：POST /v1/tools/search，Bearer 与对话渠道同 key。
+/** DeepSeek 搜索（#173）：POST /v1/tools/search，Bearer 使用 resolveSearchDeepseekKey
+ * 解析出的 key（留空默认复用对话渠道 DeepSeek key，可单独填写覆盖）。
  * 搜索语法（site:/-/"/lang:/after:/before:）原样透传给搜索服务；
  * ori_question 透传用户原始问题（≤128 字符）帮助意图理解。 */
 async function deepseekSearch(
@@ -189,58 +187,6 @@ async function deepseekSearch(
       url: r.url,
       // need_content=false 时 content 恒空，summary 为摘要源
       snippet: truncateSnippet(r.summary || r.content || ""),
-    }));
-    const output: WebSearchOutput = {
-      success: true,
-      query,
-      resultCount: results.length,
-      results,
-    };
-    return output;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`搜索失败：${msg}`);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** 智谱 Web Search（#186 扩展）：POST /api/paas/v4/web_search，Bearer 与
- * GLM 对话渠道同 key 体系（key 来源=设置选项：共用渠道/单独填写）。
- * 响应 search_result: [{title, content, link, media, publish_date...}]。 */
-async function zhipuSearch(
-  query: string,
-  key: string,
-  signal?: AbortSignal,
-): Promise<WebSearchOutput> {
-  const url = "https://api.z.ai/api/paas/v4/web_search";
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), SEARCH_TIMEOUT_MS);
-  const combinedSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
-  try {
-    const resp = await fetch(url, {
-      method: "POST",
-      signal: combinedSignal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        search_engine: "search-prime",
-        search_query: query,
-        count: 8,
-      }),
-    });
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}`);
-    }
-    const data = await resp.json() as { search_result?: Array<{ title?: string; content?: string; link?: string; media?: string }> };
-    const raw = data.search_result ?? [];
-    const results: WebSearchResult[] = raw.map((r) => ({
-      title: r.title || r.link || "",
-      url: r.link || "",
-      snippet: truncateSnippet((r.content || "").split("\n")[0]),
-      ...(r.media ? { source: r.media } : {}),
     }));
     const output: WebSearchOutput = {
       success: true,
@@ -402,12 +348,6 @@ async function executeWebSearch(args: Record<string, unknown>, ctx?: ToolContext
       throw new Error("E_SEARCH_KEY_MISSING");
     }
     output = await deepseekSearch(query, key, ctx?.signal, ctx?.userQuery);
-  } else if (engine === "zhipu") {
-    const key = searchZhipuKeyGetter?.() ?? "";
-    if (!key) {
-      throw new Error("E_SEARCH_KEY_MISSING");
-    }
-    output = await zhipuSearch(query, key, ctx?.signal);
   } else {
     throw new Error(`E_SEARCH_ENGINE_NOT_SUPPORTED:${engine}`);
   }
@@ -444,20 +384,20 @@ export const webSearchTool: ToolDefinition = {
   },
   execute: async (args, ctx) => {
     const engine = searchEngineGetter?.() ?? "off";
-    // 审查 !186 P2-2：C# native 轨只支持 bocha/tavily/anySearch；deepseek/zhipu/off
+    // 审查 !186 P2-2：C# native 轨只支持 bocha/tavily/anySearch；deepseek/off
     // 直接走 TS，避免每次先固定失败回退并刷 [ToolHost] 警告。
     if (!NATIVE_WEB_SEARCH_ENGINES.has(engine)) {
       return executeWebSearch(args, ctx);
     }
     // 实时下发搜索配置（引擎/各源 key；B1：仅宿主内存驻留，改设置后下一次调用生效）
+    // !186 P2-3：native 分支只下发 C# 实际消费的 bocha/tavily/anySearch key，
+    // 不把 DeepSeek 对话/搜索 key 无谓传给 .NET 宿主。
     nativeToolHost.setRuntimeSettings({
       webSearch: {
         engine,
         bochaKey: searchBochaKeyGetter?.() ?? "",
         tavilyKey: searchTavilyKeyGetter?.() ?? "",
         anySearchKey: searchAnySearchKeyGetter?.() ?? "",
-        deepseekKey: searchDeepseekKeyGetter?.() ?? "",
-        zhipuKey: searchZhipuKeyGetter?.() ?? "",
       },
     });
     return nativeFirst("web_search", args, (nativeArgs) => executeWebSearch(nativeArgs, ctx), {

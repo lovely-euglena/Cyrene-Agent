@@ -7,26 +7,23 @@ describe("web-search 设置归一化（!186 P2-4）", () => {
     vi.resetModules();
   });
 
-  it("normalize 保留 deepseek/zhipu 引擎与 key，非法引擎回落 off", async () => {
+  it("normalize 保留 deepseek 引擎与 key，非法引擎回落 off", async () => {
     const { normalizeGeneralSettings } = await import("./settings-facade");
     const ok = normalizeGeneralSettings({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      searchEngine: "deepseek", searchDeepseekKey: "sk-xxx", searchZhipuKey: "zp-yyy",
+      searchEngine: "deepseek", searchDeepseekKey: "sk-xxx",
     } as any);
     expect(ok.searchEngine).toBe("deepseek");
     expect(ok.searchDeepseekKey).toBe("sk-xxx");
-    expect(ok.searchZhipuKey).toBe("zp-yyy");
 
     const bad = normalizeGeneralSettings({ searchEngine: "google" } as any);
     expect(bad.searchEngine).toBe("off");
     expect(bad.searchDeepseekKey).toBe("");
   });
 
-  it("zhipu 引擎合法且 key 归一化保留", async () => {
-    const { normalizeGeneralSettings } = await import("./settings-facade");
-    const ok = normalizeGeneralSettings({ searchEngine: "zhipu", searchZhipuKey: "zp-k" } as any);
-    expect(ok.searchEngine).toBe("zhipu");
-    expect(ok.searchZhipuKey).toBe("zp-k");
+  it("searchDeepseekKey 与既有 search*Key 同明文口径，不入 vault 字段表（!186 复审 P1-2 选项①）", async () => {
+    const { SECRET_GENERAL_FIELDS } = await import("./secrets-keyring");
+    expect(SECRET_GENERAL_FIELDS.some((f) => f.jsonField.startsWith("search"))).toBe(false);
   });
 
   it("DeepSeek 搜索 key 缺省复用对话渠道 DeepSeek key，显式填写可覆盖（!186 复审 P2-3）", async () => {

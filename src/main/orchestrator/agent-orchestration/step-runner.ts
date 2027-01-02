@@ -13,7 +13,7 @@
 import type { VendorConfig } from "../vendors/types";
 import type { ChatMessage } from "../vendors/types";
 import type { ToolDefinition } from "../tools/registry/tool-registry";
-import type { ToolContext } from "../tools/registry/tool-context";
+import { extractLastUserQuery, type ToolContext } from "../tools/registry/tool-context";
 import type { PromptLayers } from "../prompt-layers";
 import { runCyreneHarness } from "../harness";
 import type { AgentState, HarnessConfig, HarnessInput } from "../harness";
@@ -77,6 +77,12 @@ export function createHarnessStepRunner(
     let messages: ChatMessage[] = request.messages;
     let state: AgentState | undefined = request.state;
     let sawCheckpoint = false;
+    // 与主聊天 Harness（tool-runtime.ts）同口径：未显式注入 toolContext 时，
+    // 从本轮消息提取最后一条 user 文本，保证 web_search 的 ori_question 等依赖 userQuery 的工具可用。
+    const toolContext: ToolContext = {
+      userQuery: extractLastUserQuery(request.messages),
+      ...(environment.toolContext ?? {}),
+    };
 
     const result = await runCyreneHarness({
       systemPrompt: environment.systemPrompt ?? environment.promptLayers.stablePrefix,
@@ -95,7 +101,7 @@ export function createHarnessStepRunner(
         sawCheckpoint = true;
         environment.onCheckpoint?.(checkpoint);
       },
-      ...(environment.toolContext ? { toolContext: environment.toolContext } : {}),
+      toolContext,
       ...(environment.checkPermission ? { checkPermission: environment.checkPermission } : {}),
       ...(environment.toolOutputStore ? { toolOutputStore: environment.toolOutputStore } : {}),
       ...(environment.executionLedger ? { executionLedger: environment.executionLedger } : {}),
