@@ -282,6 +282,18 @@ export function GeneralSettingsPanel() {
             <div className="cy-settings-row"><div className="cy-settings-row__copy"><strong><Info size={16} /> {t("settingsPage.general.about")}</strong><span>{t("settingsPage.general.aboutDescription")} · v{packageJson.version}{versionTitleKey && ` · ${t(versionTitleKey)}`} · <a className="cy-settings-about__link" href={WEBSITE_URL} onClick={(event) => { event.preventDefault(); void window.system?.openExternal(WEBSITE_URL); }}>{t("ui.website.menuEntry")}</a></span></div></div>
             <div className="cy-settings-row">
               <div className="cy-settings-row__copy">
+                <strong>{t("settingsPage.general.aboutForkTitle")}</strong>
+                <span>
+                  {t("settingsPage.general.aboutForkDescription")}
+                  {" · "}
+                  <a className="cy-settings-about__link" href="https://github.com/lovely-euglena/Cyrene-Agent" onClick={(event) => { event.preventDefault(); void window.system?.openExternal("https://github.com/lovely-euglena/Cyrene-Agent"); }}>GitHub: lovely-euglena/Cyrene-Agent</a>
+                  {" · "}
+                  <a className="cy-settings-about__link" href="https://gitee.com/ygwill/cyrene-agent" onClick={(event) => { event.preventDefault(); void window.system?.openExternal("https://gitee.com/ygwill/cyrene-agent"); }}>Gitee: ygwill/cyrene-agent</a>
+                </span>
+              </div>
+            </div>
+            <div className="cy-settings-row">
+              <div className="cy-settings-row__copy">
                 <strong>{t("settingsPage.general.softwareUpdate")}</strong>
                 <span>{t(updateView.label.key, updateView.label.params)}</span>
                 {updateState.releaseNotes && <span className="cy-settings-general__notice">{updateState.releaseNotes}</span>}

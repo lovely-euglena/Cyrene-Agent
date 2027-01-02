@@ -18,6 +18,7 @@ import type { ReviewSnapshot, ReviewRestoreOutcome } from "../shared/review-type
 import type { WorkspaceListResult, WorkspaceReadResult } from "../shared/workspace-files-types";
 import type { OpenInAppListResult, OpenInAppOpenResult } from "../shared/open-in-app-types";
 import type { NewsApi, NewsPayload } from "../shared/news-types";
+import type { WslDiscoveryResult } from "../shared/wsl-types";
 import { getLive2DIpcListenerCounts } from "./live2d-listener-diagnostics";
 import { normalizeChatAppearance, type ChatAppearanceSettings } from "../shared/chat-appearance";
 import type { AppUpdateApi, AppUpdateState } from "../shared/app-update";
@@ -461,8 +462,9 @@ const settingsApi = {
   getOcrStatus: () => ipcRenderer.invoke(IPC.SETTINGS_OCR_GET_STATUS) as Promise<import("../shared/ocr").OcrStatus>,
   // 文档转换：设置页 Pandoc 检测（走 .NET 文档组件 pandoc-probe）
   detectPandoc: (pandocPath?: string) => ipcRenderer.invoke(IPC.SETTINGS_PANDOC_DETECT, pandocPath ?? ""),
-  // WSL：设置页探测本机 wsl.exe 与已安装发行版（只读）
-  detectWsl: () => ipcRenderer.invoke(IPC.SETTINGS_WSL_DETECT) as Promise<{ executable: string | null; distros: string[] }>,
+  // WSL：设置页探测本机 wsl.exe、已安装发行版与版本形态（只读；force 跳过缓存）
+  detectWsl: (force?: boolean) =>
+    ipcRenderer.invoke(IPC.SETTINGS_WSL_DETECT, force === true) as Promise<WslDiscoveryResult>,
   // WSL：设置页「重启 WSL」（wsl --shutdown，仅用户 UI 触发）
   restartWsl: () => ipcRenderer.invoke(IPC.SETTINGS_WSL_SHUTDOWN) as Promise<{ ok: boolean; error?: string }>,
   // 云存储：设置页档案管理（连接/凭据在 cyrene-native --storage-host）

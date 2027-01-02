@@ -10,6 +10,10 @@ const wslState = vi.hoisted(() => ({
     executable: "C:\\Windows\\System32\\wsl.exe" as string | null,
     distros: ["Ubuntu"] as string[],
   },
+  discoveryExtra: {
+    version: "store" as const,
+    wsl1Only: false,
+  },
 }));
 
 vi.mock("../../wsl-runtime", async (importOriginal) => {
@@ -19,6 +23,7 @@ vi.mock("../../wsl-runtime", async (importOriginal) => {
     discoverWsl: async () => ({
       executable: wslState.discovery.executable,
       distros: wslState.discovery.distros,
+      ...wslState.discoveryExtra,
     }),
     // 用 node 冒充 wsl.exe 子进程，让执行链可观测
     buildWslInvocation: (resolved: { distro?: string | null }) => {

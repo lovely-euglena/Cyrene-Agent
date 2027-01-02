@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Modal, Radio, Spin } from "antd";
 import { FileText, Hash, Music, RefreshCw, SlidersHorizontal, Terminal } from "lucide-react";
 import {
@@ -18,6 +18,13 @@ import {
   type RepetitionLevel,
 } from "../../../../shared/style-sampling";
 import { isProactiveDeliveryTargetSelectable } from "../../../../shared/proactive-delivery";
+import type { WslVersionKind } from "../../../../shared/wsl-types";
+import {
+  emptyWslDetectionState,
+  isWslSelectDisabled,
+  resolveWslStatusKey,
+  toWslDetectionState,
+} from "./wsl-status";
 import { useTranslation } from "../../i18n";
 import { SettingsInput, SettingsSegmented, SettingsSelect, SettingsSlider, SettingsSwitch } from "../../components/ui/SettingsControls";
 import { Card } from "../../components/ui/Card";
@@ -141,7 +148,10 @@ export function PreferencesSettingsPanel() {
   const [pandocStatus, setPandocStatus] = useState("");
   const [wslExecutable, setWslExecutable] = useState<string | null>(null);
   const [wslDistros, setWslDistros] = useState<string[]>([]);
+  const [wslVersion, setWslVersion] = useState<WslVersionKind>("unknown");
+  const [wsl1Only, setWsl1Only] = useState(false);
   const [wslDetecting, setWslDetecting] = useState(false);
+  const wslDetectSeqRef = useRef(0);
   const [wslRestarting, setWslRestarting] = useState(false);
   const [wslRestartStatus, setWslRestartStatus] = useState("");
 
@@ -192,19 +202,29 @@ export function PreferencesSettingsPanel() {
     }
   }
 
-  async function runWslDetect() {
+  async function runWslDetect(force = false) {
     const api = window.settings;
     if (!api?.detectWsl) return;
+    // !131 P2-2：请求序号只允许最新一次探测落地，防止旧响应乱序覆盖重新检测结果。
+    const requestSeq = ++wslDetectSeqRef.current;
     setWslDetecting(true);
     try {
-      const result = await api.detectWsl();
-      setWslExecutable(result.executable ?? null);
-      setWslDistros(Array.isArray(result.distros) ? result.distros : []);
+      const result = await api.detectWsl(force);
+      if (requestSeq !== wslDetectSeqRef.current) return;
+      const next = toWslDetectionState(result);
+      setWslExecutable(next.executable);
+      setWslDistros(next.distros);
+      setWslVersion(next.version);
+      setWsl1Only(next.wsl1Only);
     } catch {
-      setWslExecutable(null);
-      setWslDistros([]);
+      if (requestSeq !== wslDetectSeqRef.current) return;
+      const empty = emptyWslDetectionState();
+      setWslExecutable(empty.executable);
+      setWslDistros(empty.distros);
+      setWslVersion(empty.version);
+      setWsl1Only(empty.wsl1Only);
     } finally {
-      setWslDetecting(false);
+      if (requestSeq === wslDetectSeqRef.current) setWslDetecting(false);
     }
   }
 
@@ -216,7 +236,7 @@ export function PreferencesSettingsPanel() {
     try {
       const result = await api.restartWsl();
       setWslRestartStatus(result.ok ? t("settingsPage.preferences.wslRestartDone") : `${t("settingsPage.preferences.wslRestartFailed")}${result.error ? `：${result.error}` : ""}`);
-      if (result.ok) await runWslDetect();
+      if (result.ok) await runWslDetect(true);
     } catch {
       setWslRestartStatus(t("settingsPage.preferences.wslRestartFailed"));
     } finally {
@@ -329,11 +349,12 @@ export function PreferencesSettingsPanel() {
     { label: t("settingsPage.preferences.wslUseDefault"), value: WSL_DEFAULT_DISTRO },
     ...wslDistros.map((distro) => ({ label: distro, value: distro })),
   ];
-  const wslStatus = wslExecutable === null
-    ? t("settingsPage.preferences.wslNotDetected")
-    : wslDistros.length === 0
-      ? t("settingsPage.preferences.wslNoDistro")
-      : t("settingsPage.preferences.wslDistroDescription");
+  // IKKNG7：状态文案分档——未检测（安装指引）/ 无发行版（安装指引）/ 版本过低（升级
+  // 指引）/ 仅 WSL1（升级 WSL2 指引）/ 正常。版本过低/仅 WSL1 只提示升级，不禁用发行版
+  // 选择（旧内置版与 WSL1 发行版仍支持 `wsl -d <distro>`，禁用会回退既有能力）。
+  const wslState = { executable: wslExecutable, distros: wslDistros, version: wslVersion, wsl1Only };
+  const wslUnavailable = isWslSelectDisabled(wslState);
+  const wslStatus = t(`settingsPage.preferences.${resolveWslStatusKey(wslState, wslDetecting)}`);
 
   return (
     <>
@@ -495,9 +516,9 @@ export function PreferencesSettingsPanel() {
                       options={wslOptions}
                       onChange={(value) => update("wslDistro", value === WSL_DEFAULT_DISTRO ? "" : value)}
                       ariaLabel={t("settingsPage.preferences.wslDistro")}
-                      disabled={wslDistros.length === 0}
+                      disabled={wslUnavailable}
                     />
-                    <Button loading={wslDetecting} icon={<RefreshCw size={15} />} onClick={() => void runWslDetect()}>{t("settingsPage.preferences.wslDetect")}</Button>
+                    <Button loading={wslDetecting} icon={<RefreshCw size={15} />} onClick={() => void runWslDetect(true)}>{t("settingsPage.preferences.wslDetect")}</Button>
                   </div>
                 </div>
               )}
