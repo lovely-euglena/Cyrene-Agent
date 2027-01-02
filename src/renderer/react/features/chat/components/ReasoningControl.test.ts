@@ -23,7 +23,7 @@ let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 let getReasoningState: ReturnType<typeof vi.fn>;
 
-async function renderControl(model: string) {
+async function renderControl(model: string, options: { welcome?: boolean } = {}) {
   currentModel = model;
   if (!host) {
     host = document.createElement("div");
@@ -33,7 +33,7 @@ async function renderControl(model: string) {
   const Control = ReasoningControl as unknown as ComponentType<Record<string, unknown>>;
   await act(async () => {
     root!.render(createElement(Control, {
-      sessionId: "session-1",
+      sessionId: options.welcome ? undefined : "session-1",
       modelProfileId: "profile-1",
       model,
     }));
@@ -72,6 +72,37 @@ describe("ReasoningControl 模型切换", () => {
     await renderControl("MiniMax-M3");
 
     expect(getReasoningState).toHaveBeenCalledTimes(2);
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toContain("off");
+  });
+
+  it("欢迎页选择档案内非默认模型：GET 载荷带 model，档位按该模型解析", async () => {
+    getReasoningState = vi.fn(async (payload?: { model?: string }) => ({
+      providerKey: "MiniMax",
+      providerId: "minimax",
+      model: payload?.model ?? "MiniMax-M2.7",
+      preference: { mode: "auto" as const },
+      modelProfileId: "profile-1",
+    }));
+    Object.assign(window, {
+      chat: { getReasoningState, setReasoning: vi.fn(async () => {}) },
+    });
+
+    const rendered = await renderControl("MiniMax-M2.7", { welcome: true });
+    const button = rendered.querySelector<HTMLButtonElement>(".cy-reasoning-control")!;
+    expect(getReasoningState).toHaveBeenLastCalledWith({
+      sessionId: undefined,
+      modelProfileId: "profile-1",
+      model: "MiniMax-M2.7",
+    });
+    expect(button.disabled).toBe(true);
+
+    await renderControl("MiniMax-M3", { welcome: true });
+    expect(getReasoningState).toHaveBeenLastCalledWith({
+      sessionId: undefined,
+      modelProfileId: "profile-1",
+      model: "MiniMax-M3",
+    });
     expect(button.disabled).toBe(false);
     expect(button.textContent).toContain("off");
   });
