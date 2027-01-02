@@ -8,8 +8,11 @@ export type SnipasteCliSupport = "beta" | "stable" | "unknown";
 
 const QUICK_EXIT_MS = 1500;
 
-/** PE 版本读取缓存：同一 exe 只走一次子进程（截图链路高频，预检不重复付费）。 */
-const versionCache = new Map<string, string | null>();
+/** PE 版本读取缓存：仅缓存成功结果（截图链路高频，预检不重复付费）。
+ * 读取失败（超时/被拦截）不落缓存，避免一次偶发失败把本进程判死为 unknown；
+ * 并发预检共享同一个 in-flight Promise，不重复拉起 PowerShell（审查 !180 P2-1）。 */
+const versionCache = new Map<string, string>();
+const versionRequests = new Map<string, Promise<string | null>>();
 
 /** !180 P0 修复：TS 链路生产可用版本读取——恒 null 会让 stable 预检不可达
  * （稳定版用户照旧弹"命令行参数错误"）。Electron 主进程无读第三方 PE 版本
@@ -18,8 +21,12 @@ const versionCache = new Map<string, string | null>();
  * Windows 返回 null（判 unknown，走秒退行为探测兜底——兜底语义保留）。 */
 export async function defaultReadVersion(executable: string): Promise<string | null> {
   if (process.platform !== "win32") return null;
-  if (versionCache.has(executable)) return versionCache.get(executable) ?? null;
-  const version = await new Promise<string | null>((resolve) => {
+  const cached = versionCache.get(executable);
+  if (cached !== undefined) return cached;
+  const inflight = versionRequests.get(executable);
+  if (inflight) return inflight;
+
+  const pending = new Promise<string | null>((resolve) => {
     // PowerShell 单引号字面量：路径内 ' 转义为 ''（PowerShell 转义规则）
     const escaped = executable.replace(/'/g, "''");
     execFile(
@@ -39,9 +46,15 @@ export async function defaultReadVersion(executable: string): Promise<string | n
         resolve(v || null);
       },
     );
+  }).then((version) => {
+    // 仅缓存成功结果；失败留给下次截图重试（审查 !180 P2-1）。
+    if (version) versionCache.set(executable, version);
+    return version;
+  }).finally(() => {
+    versionRequests.delete(executable);
   });
-  versionCache.set(executable, version);
-  return version;
+  versionRequests.set(executable, pending);
+  return pending;
 }
 
 /** 版本字符串 → CLI 支持度。版本信息缺失/读取失败/注入实现抛错 = unknown。

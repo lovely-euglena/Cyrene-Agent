@@ -307,6 +307,18 @@ describe("useComposerAttachments", () => {
     expect(latest.attachments.map((attachment) => attachment.filePath)).toEqual(["C:/tmp/x.png", "C:/tmp/y.png"]);
   });
 
+  it("截图返回 SNIPASTE_CLI_UNSUPPORTED 时提示 CLI 不支持指引而非通用不可用文案（!180 复审 P1）", async () => {
+    chatMock.startScreenshot.mockResolvedValue({ ok: false, reason: "SNIPASTE_CLI_UNSUPPORTED" });
+    await act(async () => {
+      await latest.handleScreenshot();
+    });
+    expect(feedbackSpies.notice).toHaveBeenCalledWith({
+      tone: "error",
+      message: t("chatPage.screenshotSnipasteCliUnsupported"),
+    });
+    expect(t("chatPage.screenshotSnipasteCliUnsupported")).not.toBe(t("chatPage.screenshotSnipasteUnavailable"));
+  });
+
   it("卸载时释放全部本地 objectURL", async () => {
     chatMock.ingestDroppedFiles.mockResolvedValue([{ kind: "image", name: "a.png" }]);
     await act(async () => {

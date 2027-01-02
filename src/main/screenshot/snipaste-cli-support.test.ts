@@ -54,6 +54,42 @@ describe("defaultReadVersion（默认实现可达性，!180 P0）", () => {
     await expect(detectSnipasteCliSupport("C:\\test\\snip-linux.exe")).resolves.toBe("unknown");
     expect(execFileMock).not.toHaveBeenCalled();
   });
+
+  it("读取失败不缓存，下次调用重试；并发预检共享同一个 in-flight 子进程（审查 !180 P2-1）", async () => {
+    setPlatform("win32");
+    execFileMock.mockImplementationOnce((...args: any[]) => {
+      args[3](new Error("timeout"), "");
+    });
+    const path = "C:\\test\\snip-retry.exe";
+    await expect(defaultReadVersion(path)).resolves.toBeNull();
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+
+    // 失败后重试仍会拉起子进程并成功写入缓存
+    execFileMock.mockImplementationOnce((...args: any[]) => {
+      args[3](null, "2.8.8\r\n");
+    });
+    await expect(detectSnipasteCliSupport(path)).resolves.toBe("stable");
+    expect(execFileMock).toHaveBeenCalledTimes(2);
+
+    // 并发调用共享同一个 in-flight Promise，只起一次子进程
+    const concurrent = "C:\\test\\snip-concurrent.exe";
+    let finish: ((err: Error | null, stdout: string) => void) | undefined;
+    execFileMock.mockImplementationOnce((...args: any[]) => {
+      finish = (err, stdout) => args[3](err, stdout);
+    });
+    const first = defaultReadVersion(concurrent);
+    const second = defaultReadVersion(concurrent);
+    await Promise.resolve();
+    expect(execFileMock).toHaveBeenCalledTimes(3);
+    finish!(null, "2.8.8 Beta\r\n");
+    await expect(first).resolves.toBe("2.8.8 Beta");
+    await expect(second).resolves.toBe("2.8.8 Beta");
+    expect(execFileMock).toHaveBeenCalledTimes(3);
+
+    // 成功后命中缓存，不再起子进程
+    await expect(defaultReadVersion(concurrent)).resolves.toBe("2.8.8 Beta");
+    expect(execFileMock).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("detectSnipasteCliSupport", () => {
