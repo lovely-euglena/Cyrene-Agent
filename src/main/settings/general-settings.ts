@@ -172,12 +172,14 @@ export interface GeneralSettings extends ChatAppearanceSettings {
   playwrightMcpEnabled: boolean;
   /** 📁 文件系统 MCP（官方 server-filesystem，允许目录为下载文件夹）是否启用。默认 false。 */
   filesystemMcpEnabled: boolean;
-  // 联网搜索：选哪个搜索源 + 对应 key
-  searchEngine: "off" | "bocha" | "tavily" | "minimax" | "anySearch";
+  // 联网搜索：选哪个搜索源 + 对应 key（!186：#173 DeepSeek Search 接入，其余源保持原状）
+  searchEngine: "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek";
   searchBochaKey: string;
   searchTavilyKey: string;
   searchMinimaxKey: string;
   searchAnySearchKey: string;
+  /** DeepSeek Search API key；留空时由 resolveSearchDeepseekKey 复用对话渠道 DeepSeek key */
+  searchDeepseekKey: string;
   /** ✉️邮件发送插件是否启用 */
   emailEnabled: boolean;
   /** SMTP 主机，如 smtp.qq.com */

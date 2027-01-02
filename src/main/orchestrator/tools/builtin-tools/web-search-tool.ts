@@ -19,27 +19,35 @@ import { nativeFirst, nativeToolHost } from "../native-tool-host";
 const SEARCH_TIMEOUT_MS = 20_000;
 /** native 轨看门狗：≥ C# 单请求超时（20s），避免长请求被误杀。 */
 const WEB_SEARCH_NATIVE_TIMEOUT_MS = 25_000;
+/** native 轨实际支持的搜索源（与 C# WebSearchTool.cs 的 switch 对齐）；其余引擎直接走 TS。 */
+const NATIVE_WEB_SEARCH_ENGINES: ReadonlySet<string> = new Set(["bocha", "tavily", "anySearch"]);
 
 /** 注入的搜索配置获取器。 */
 let searchEngineGetter: (() => string) | null = null;
 let searchBochaKeyGetter: (() => string) | null = null;
 let searchTavilyKeyGetter: (() => string) | null = null;
 let searchAnySearchKeyGetter: (() => string) | null = null;
+let searchDeepseekKeyGetter: (() => string) | null = null;
+
+/** DeepSeek 搜索的用户原始问题透传上限（官方规格 1-128 字符）。 */
+const DEEPSEEK_ORI_QUESTION_MAX_CHARS = 128;
 
 /**
  * index.ts 启动时调用，注入搜索引擎/各源key 的读取器。
- * engine: "off" | "bocha" | "tavily" | "volcano" | "minimax"
+ * engine: "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek"
  */
 export function setSearchConfig(
   engineGetter: () => string,
   bochaKeyGetter: () => string,
   tavilyKeyGetter: () => string,
   anySearchKeyGetter: () => string,
+  deepseekKeyGetter?: () => string,
 ): void {
   searchEngineGetter = engineGetter;
   searchBochaKeyGetter = bochaKeyGetter;
   searchTavilyKeyGetter = tavilyKeyGetter;
   searchAnySearchKeyGetter = anySearchKeyGetter;
+  searchDeepseekKeyGetter = deepseekKeyGetter ?? null;
 }
 
 interface BochaResult {
@@ -121,6 +129,64 @@ async function bochaSearch(query: string, key: string, signal?: AbortSignal): Pr
       url: r.url,
       snippet: truncateSnippet(r.summary || r.snippet || ""),
       ...(r.siteName ? { source: r.siteName } : {}),
+    }));
+    const output: WebSearchOutput = {
+      success: true,
+      query,
+      resultCount: results.length,
+      results,
+    };
+    return output;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`搜索失败：${msg}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** DeepSeek 搜索（#173）：POST /v1/tools/search，Bearer 使用 resolveSearchDeepseekKey
+ * 解析出的 key（留空默认复用对话渠道 DeepSeek key，可单独填写覆盖）。
+ * 搜索语法（site:/-/"/lang:/after:/before:）原样透传给搜索服务；
+ * ori_question 透传用户原始问题（≤128 字符）帮助意图理解。 */
+async function deepseekSearch(
+  query: string,
+  key: string,
+  signal?: AbortSignal,
+  oriQuestion?: string,
+): Promise<WebSearchOutput> {
+  const url = "https://api.deepseek.com/v1/tools/search";
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SEARCH_TIMEOUT_MS);
+  // 组合父 signal 和超时 signal（与 bocha/tavily 同款）
+  const combinedSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      signal: combinedSignal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        query,
+        count: 8,
+        need_content: false,
+        ...(oriQuestion?.trim()
+          ? { ori_question: oriQuestion.trim().slice(0, DEEPSEEK_ORI_QUESTION_MAX_CHARS) }
+          : {}),
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const data = await resp.json() as { results?: Array<{ title: string; url: string; summary?: string; content?: string }> };
+    const raw = data.results ?? [];
+    const results: WebSearchResult[] = raw.map((r) => ({
+      title: r.title,
+      url: r.url,
+      // need_content=false 时 content 恒空，summary 为摘要源
+      snippet: truncateSnippet(r.summary || r.content || ""),
     }));
     const output: WebSearchOutput = {
       success: true,
@@ -243,7 +309,14 @@ async function executeWebSearch(args: Record<string, unknown>, ctx?: ToolContext
 
   // 缓存命中：标注 cached/cachedAt，让模型自知结果的新鲜度，
   // 回答时效类问题时会带"截至 xx 时间"而不是拿旧缓存当最新
-  const cacheKey = engine + "|" + query.replace(/\s+/g, " ");
+  // DeepSeek 的 ori_question 参与排序，纳入 cacheKey 避免同一 query 不同用户问题复用旧结果（!186 复审 P2-3）
+  const normalizedQuery = query.replace(/\s+/g, " ");
+  const oriQuestion = engine === "deepseek"
+    ? (ctx?.userQuery?.trim().slice(0, DEEPSEEK_ORI_QUESTION_MAX_CHARS) ?? "")
+    : "";
+  const cacheKey = oriQuestion
+    ? `${engine}|${normalizedQuery}|ori:${oriQuestion}`
+    : `${engine}|${normalizedQuery}`;
   const hit = searchCache.get(cacheKey);
   if (hit) {
     return JSON.stringify({
@@ -269,6 +342,12 @@ async function executeWebSearch(args: Record<string, unknown>, ctx?: ToolContext
   } else if (engine === "anySearch") {
     const key = searchAnySearchKeyGetter?.() ?? "";
     output = await anySearchSearch(query, key, ctx?.signal);
+  } else if (engine === "deepseek") {
+    const key = searchDeepseekKeyGetter?.() ?? "";
+    if (!key) {
+      throw new Error("E_SEARCH_KEY_MISSING");
+    }
+    output = await deepseekSearch(query, key, ctx?.signal, ctx?.userQuery);
   } else {
     throw new Error(`E_SEARCH_ENGINE_NOT_SUPPORTED:${engine}`);
   }
@@ -291,7 +370,7 @@ export const webSearchTool: ToolDefinition = {
     "- 用户已经给了明确网址 -> 用 fetch_url\n" +
     "- 用户问本机文件 -> Read / Glob\n" +
     "- 能凭已有知识直接回答的简单问题\n\n" +
-    "参数：query（必填，搜索关键词）。",
+    "参数：query（必填，搜索关键词；支持 site:/lang:/after: 等搜索服务语法，按需透传）。",
   enabled: true,
   risk: "network",
   effectKind: "read" as const,
@@ -304,10 +383,18 @@ export const webSearchTool: ToolDefinition = {
     required: ["query"],
   },
   execute: async (args, ctx) => {
+    const engine = searchEngineGetter?.() ?? "off";
+    // 审查 !186 P2-2：C# native 轨只支持 bocha/tavily/anySearch；deepseek/off
+    // 直接走 TS，避免每次先固定失败回退并刷 [ToolHost] 警告。
+    if (!NATIVE_WEB_SEARCH_ENGINES.has(engine)) {
+      return executeWebSearch(args, ctx);
+    }
     // 实时下发搜索配置（引擎/各源 key；B1：仅宿主内存驻留，改设置后下一次调用生效）
+    // !186 P2-3：native 分支只下发 C# 实际消费的 bocha/tavily/anySearch key，
+    // 不把 DeepSeek 对话/搜索 key 无谓传给 .NET 宿主。
     nativeToolHost.setRuntimeSettings({
       webSearch: {
-        engine: searchEngineGetter?.() ?? "off",
+        engine,
         bochaKey: searchBochaKeyGetter?.() ?? "",
         tavilyKey: searchTavilyKeyGetter?.() ?? "",
         anySearchKey: searchAnySearchKeyGetter?.() ?? "",

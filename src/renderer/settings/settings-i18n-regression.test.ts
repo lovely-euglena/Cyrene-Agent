@@ -81,6 +81,15 @@ describe("settings i18n regressions", () => {
     expect(dom.window.getComputedStyle(label!).whiteSpace).toBe("nowrap");
   });
 
+  it("offers deepseek search source with key row in legacy settings", () => {
+    const dom = createSettingsDocument();
+    const document = dom.window.document;
+    const select = document.getElementById("search-engine") as HTMLSelectElement | null;
+    expect(select?.querySelector('option[value="deepseek"]')).not.toBeNull();
+    expect(document.getElementById("search-deepseek-row")).not.toBeNull();
+    expect(document.getElementById("search-deepseek-key")).not.toBeNull();
+  });
+
   it("interpolates the saved-profile count", () => {
     expect(t("settings.profile.count", { count: 3 })).toBe("3 个档案");
   });

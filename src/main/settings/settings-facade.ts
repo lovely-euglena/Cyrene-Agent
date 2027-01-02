@@ -47,6 +47,13 @@ import {
   applyInstallerLaunchAtLoginSelection,
   consumeInstallerLaunchAtLoginSelection,
 } from "./launch-at-login";
+import {
+  listSavedModelProfiles,
+  loadModelSettings,
+  resolveModelSettingsProfile,
+  type ModelSettings,
+} from "./model-settings";
+import { getVendorShortName } from "../../shared/vendor-registry";
 
 const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
   assistantBubbleEnabled: false,
@@ -127,6 +134,7 @@ const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
   searchBochaKey: "",
   searchTavilyKey: "",
   searchMinimaxKey: "",
+  searchDeepseekKey: "",
   searchAnySearchKey: "",
   emailEnabled: false,
   emailSmtpHost: "",
@@ -375,13 +383,14 @@ export function normalizeGeneralSettings(
     travelEnabled: Boolean(input?.travelEnabled),
     playwrightMcpEnabled: Boolean(input?.playwrightMcpEnabled),
     filesystemMcpEnabled: Boolean(input?.filesystemMcpEnabled),
-    searchEngine: ["off", "bocha", "tavily", "minimax", "anySearch"].includes(String(input?.searchEngine))
-      ? (input!.searchEngine as "off" | "bocha" | "tavily" | "minimax" | "anySearch")
+    searchEngine: ["off", "bocha", "tavily", "minimax", "anySearch", "deepseek"].includes(String(input?.searchEngine))
+      ? (input!.searchEngine as "off" | "bocha" | "tavily" | "minimax" | "anySearch" | "deepseek")
       : "off",
     searchBochaKey: typeof input?.searchBochaKey === "string" ? input.searchBochaKey : "",
     searchTavilyKey: typeof input?.searchTavilyKey === "string" ? input.searchTavilyKey : "",
     searchMinimaxKey: typeof input?.searchMinimaxKey === "string" ? input.searchMinimaxKey : "",
     searchAnySearchKey: typeof input?.searchAnySearchKey === "string" ? input.searchAnySearchKey : "",
+    searchDeepseekKey: typeof input?.searchDeepseekKey === "string" ? input.searchDeepseekKey : "",
     emailEnabled: Boolean(input?.emailEnabled),
     emailSmtpHost: typeof input?.emailSmtpHost === "string" ? input.emailSmtpHost : "",
     emailSmtpPort: clampPort(input?.emailSmtpPort, DEFAULT_GENERAL_SETTINGS.emailSmtpPort),
@@ -659,3 +668,42 @@ export function refreshGeneralSettingsFromKeyring(): void {
     applyKeyringToGeneralSettings(generalSettingsCache as unknown as Record<string, unknown>);
   }
 }
+
+function isDeepseekProvider(provider: string): boolean {
+  // 标准显示名「DeepSeek（深度求索）」经注册表短名识别；旧名 "DeepSeek" 兜底存量配置
+  return provider === "DeepSeek" || getVendorShortName(provider) === "DeepSeek";
+}
+
+/** DeepSeek 搜索 key 解析（issue #173「与对话渠道 key 同源」+ !186 复审 P2-3）：
+ * 优先独立填写的 searchDeepseekKey（允许覆盖），留空时复用对话渠道 DeepSeek key
+ * （默认档案 → 任意已保存 DeepSeek 档案 → perProvider DeepSeek 槽 → 顶层镜像）。
+ * 注意 perProvider 键是厂商显示名而不是 providerId。 */
+export function resolveSearchDeepseekKeyFrom(customKey: string, modelSettings: ModelSettings): string {
+  const own = customKey.trim();
+  if (own) return own;
+  const defaultProfile = resolveModelSettingsProfile(modelSettings);
+  if (isDeepseekProvider(defaultProfile.provider)) {
+    const key = defaultProfile.apiKey.trim();
+    if (key) return key;
+  }
+  for (const profile of listSavedModelProfiles(modelSettings)) {
+    if (!isDeepseekProvider(profile.provider)) continue;
+    const key = profile.apiKey.trim();
+    if (key) return key;
+  }
+  for (const [provider, profile] of Object.entries(modelSettings.perProvider ?? {})) {
+    if (!isDeepseekProvider(provider)) continue;
+    const key = profile?.apiKey?.trim() ?? "";
+    if (key) return key;
+  }
+  if (isDeepseekProvider(modelSettings.provider)) {
+    const key = modelSettings.apiKey?.trim() ?? "";
+    if (key) return key;
+  }
+  return "";
+}
+
+export function resolveSearchDeepseekKey(): string {
+  return resolveSearchDeepseekKeyFrom(loadGeneralSettings().searchDeepseekKey, loadModelSettings());
+}
+

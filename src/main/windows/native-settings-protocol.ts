@@ -281,7 +281,7 @@ export function sanitizeNativePluginsSave(
     patch.weatherSource = raw.weatherSource;
   }
   if (typeof raw.searchEngine === "string"
-    && ["off", "bocha", "tavily", "minimax", "anySearch"].includes(raw.searchEngine)) {
+    && ["off", "bocha", "tavily", "minimax", "anySearch", "deepseek"].includes(raw.searchEngine)) {
     patch.searchEngine = raw.searchEngine;
   }
   for (const key of [
@@ -290,6 +290,7 @@ export function sanitizeNativePluginsSave(
     "searchTavilyKey",
     "searchMinimaxKey",
     "searchAnySearchKey",
+    "searchDeepseekKey",
     "emailSmtpHost",
     "emailSmtpUser",
     "emailSmtpPass",

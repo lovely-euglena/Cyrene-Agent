@@ -86,4 +86,21 @@ describe("web_search native 轨", () => {
     configure("off");
     await expect(webSearchTool.execute({ query: "x" }, undefined)).rejects.toThrow("E_SEARCH_NOT_ENABLED");
   });
+
+  it("deepseek 直接走 TS，不触发 native 固定失败回退且不下发 native 配置（!186 复审 P2-2/P2-3）", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: async () => ({ results: [] }),
+    } as unknown as Response));
+    vi.stubGlobal("fetch", fetchMock);
+    setSearchConfig(() => "deepseek", () => "", () => "", () => "", () => "ds-key");
+    await webSearchTool.execute({ query: "q" }, undefined);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(nativeMocks.calls).toHaveLength(0);
+    expect(nativeMocks.setRuntimeSettings).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    setSearchConfig(() => "off", () => "", () => "", () => "");
+  });
 });

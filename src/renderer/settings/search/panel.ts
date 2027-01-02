@@ -1,11 +1,13 @@
 // Search 面板业务逻辑：配置加载 / 保存 / 引擎行可见性同步
 // 从 settings.ts 抽离。依赖 search DOM 引用（./dom）。
-// 多引擎配置：博查 / Tavily / 火山(MiniMax) / AnySearch，按 searchEngine 切换显示对应 key 输入行。
+// 多引擎配置：博查 / Tavily / 火山(MiniMax) / AnySearch / DeepSeek，按 searchEngine 切换显示对应 key 输入行。
 
 import {
   searchEnabledCheckbox, searchConfig, searchEngineSelect,
   searchBochaKeyInput, searchTavilyKeyInput, searchMinimaxKeyInput, searchAnySearchKeyInput,
+  searchDeepseekKeyInput,
   searchBochaRow, searchTavilyRow, searchMinimaxRow, searchAnySearchRow,
+  searchDeepseekRow,
 } from "./dom";
 
 const SEARCH_ROW_MAP: Record<string, HTMLElement | null> = {
@@ -13,6 +15,7 @@ const SEARCH_ROW_MAP: Record<string, HTMLElement | null> = {
   tavily: searchTavilyRow,
   minimax: searchMinimaxRow,
   anySearch: searchAnySearchRow,
+  deepseek: searchDeepseekRow,
 };
 
 const SEARCH_KEY_INPUT_MAP: Record<string, HTMLInputElement | null> = {
@@ -20,6 +23,7 @@ const SEARCH_KEY_INPUT_MAP: Record<string, HTMLInputElement | null> = {
   tavily: searchTavilyKeyInput,
   minimax: searchMinimaxKeyInput,
   anySearch: searchAnySearchKeyInput,
+  deepseek: searchDeepseekKeyInput,
 };
 
 const SEARCH_KEY_FIELD_MAP: Record<string, string> = {
@@ -27,6 +31,7 @@ const SEARCH_KEY_FIELD_MAP: Record<string, string> = {
   tavily: "searchTavilyKey",
   minimax: "searchMinimaxKey",
   anySearch: "searchAnySearchKey",
+  deepseek: "searchDeepseekKey",
 };
 
 export function syncSearchConfigVisibility(): void {
@@ -60,6 +65,7 @@ export async function loadSearchConfig(): Promise<void> {
     if (searchTavilyKeyInput) searchTavilyKeyInput.value = String(cfg.searchTavilyKey ?? "");
     if (searchMinimaxKeyInput) searchMinimaxKeyInput.value = String(cfg.searchMinimaxKey ?? "");
     if (searchAnySearchKeyInput) searchAnySearchKeyInput.value = String(cfg.searchAnySearchKey ?? "");
+    if (searchDeepseekKeyInput) searchDeepseekKeyInput.value = String(cfg.searchDeepseekKey ?? "");
     // 开关状态：engine 不是 off 就算启用
     if (searchEnabledCheckbox) searchEnabledCheckbox.checked = engine !== "off";
     syncSearchConfigVisibility();

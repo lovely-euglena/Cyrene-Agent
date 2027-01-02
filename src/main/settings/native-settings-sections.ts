@@ -230,6 +230,8 @@ export interface NativePluginsSnapshot {
   searchTavilyKey: string;
   searchMinimaxKey: string;
   searchAnySearchKey: string;
+  // !186 P1-2：DeepSeek 搜索 key 接通 WPF 原生设置窗（明文口径与既有 4 个 search*Key 一致）
+  searchDeepseekKey: string;
   emailEnabled: boolean;
   emailSmtpHost: string;
   emailSmtpPort: number;
@@ -259,6 +261,7 @@ export function buildPluginsSectionSnapshot(
     | "searchTavilyKey"
     | "searchMinimaxKey"
     | "searchAnySearchKey"
+    | "searchDeepseekKey"
     | "emailEnabled"
     | "emailSmtpHost"
     | "emailSmtpPort"
@@ -282,12 +285,14 @@ export function buildPluginsSectionSnapshot(
       || settings.searchEngine === "tavily"
       || settings.searchEngine === "minimax"
       || settings.searchEngine === "anySearch"
+      || settings.searchEngine === "deepseek"
       ? settings.searchEngine
       : "off",
     searchBochaKey: str(settings.searchBochaKey),
     searchTavilyKey: str(settings.searchTavilyKey),
     searchMinimaxKey: str(settings.searchMinimaxKey),
     searchAnySearchKey: str(settings.searchAnySearchKey),
+    searchDeepseekKey: str(settings.searchDeepseekKey),
     emailEnabled: settings.emailEnabled === true,
     emailSmtpHost: str(settings.emailSmtpHost),
     emailSmtpPort: Number.isFinite(settings.emailSmtpPort) ? Math.round(settings.emailSmtpPort) : 465,

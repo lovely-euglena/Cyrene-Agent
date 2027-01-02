@@ -82,6 +82,7 @@ describe("createHarnessStepRunner", () => {
     expect(inputs[0].signal).toBe(signal);
     expect(inputs[0].onEvent).toBe(emit);
     expect(inputs[0].config?.maxParallelToolCalls).toBe(2);
+    expect(inputs[0].toolContext?.userQuery).toBe("hi");
     // 终态捕获：messages 含 checkpoint 追加的 assistant，state 来自 checkpoint
     expect(out.messages).toHaveLength(2);
     expect(out.state).toEqual({ todoItems: [], uncertainEffects: [] });

@@ -135,6 +135,7 @@ public sealed partial class SettingsWindow
                         ("tavily", "Tavily", true),
                         ("minimax", "MiniMax", true),
                         ("anySearch", "AnySearch", true),
+                        ("deepseek", "DeepSeek（默认复用对话 API Key，也可单独填写）", true),
                     },
                     searchEngine,
                     v => SaveField("searchEngine", v))));
@@ -143,6 +144,7 @@ public sealed partial class SettingsWindow
                 "tavily" => ("searchTavilyKey", "tavily.com 注册获取", GetString(plugins, "searchTavilyKey")),
                 "minimax" => ("searchMinimaxKey", "MiniMax 平台 API Key；需先安装 uvx（Python）", GetString(plugins, "searchMinimaxKey")),
                 "anySearch" => ("searchAnySearchKey", "anysearch.com 注册获取", GetString(plugins, "searchAnySearchKey")),
+                "deepseek" => ("searchDeepseekKey", "DeepSeek 平台 API Key；留空默认复用对话渠道 DeepSeek Key", GetString(plugins, "searchDeepseekKey")),
                 _ => ("searchBochaKey", "open.bochaai.com 注册获取", GetString(plugins, "searchBochaKey")),
             };
             var searchKey = MakePluginsPasswordBox(keyValue);

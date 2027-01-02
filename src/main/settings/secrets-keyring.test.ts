@@ -198,6 +198,17 @@ describe("maskModelSettingsForUi / maskGeneralSettingsForUi（A3）", () => {
     const settings = { ttsMinimaxKey: "sk-plain" };
     expect(maskGeneralSettingsForUi(settings).ttsMinimaxKey).toBe("sk-plain");
   });
+
+  it("searchDeepseekKey 与既有 search*Key 同明文口径：vault 激活时不掩码/不迁移/不清痕（!186 复审 P1-2 选项①）", async () => {
+    reset();
+    await hydrateKeyring();
+    const settings = { searchDeepseekKey: "sk-ds", searchBochaKey: "sk-b" };
+    const masked = maskGeneralSettingsForUi(settings) as Record<string, unknown>;
+    expect(masked.searchDeepseekKey).toBe("sk-ds");
+    expect(masked.hasSearchDeepseekKey).toBeUndefined();
+    expect(collectPlaintextKeys({}, settings)).toEqual([]);
+    expect(stripKeysForDisk(settings, undefined).searchDeepseekKey).toBe("sk-ds");
+  });
 });
 
 describe("applyKeyring（hydrate 后回填）", () => {
