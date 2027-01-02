@@ -3,7 +3,10 @@
  *
  * 口径（写死并文档化于 docs/tool-token-baseline.md）：
  * - tokens = ceil(chars / 4)（近似；门禁只依赖同口径下的相对变化）
- * - catalog 层 = buildToolCatalog(getEnabledToolsForMode(mode)) 真实系统提示文本
+ * - 工具集合 = resolveRunCapabilities 的真实运行能力装配（与 build-options 同一入口）：
+ *   默认设置（chatToolsEnabled=false、toolModeOverrides={}、search 后端 off），
+ *   chat 仅 chatBuiltin 工具，code/work 走模式过滤 + search backend 过滤。
+ * - catalog 层 = buildToolCatalog(真实 capabilities.tools) 提示文本
  * - schema 层 = function calling tools 数组的标准结构化 JSON
  *   （与 cyrene-harness 的 ToolSpec 装配同构：name=id，parameters=inputSchema 组装）
  * - 组合：mode ∈ {chat, code, work} × 配置 ∈ {default, all-hosted}
@@ -11,7 +14,8 @@
  *     需先 import built-in-tools 完成注册）
  */
 import { buildToolCatalog } from "./tool-catalog";
-import { toolRegistry, setHostedToolAvailabilityOverride } from "./tool-registry";
+import { toolRegistry, setHostedToolAvailabilityOverride, type ToolDefinition } from "./tool-registry";
+import { resolveRunCapabilities } from "../../run-capabilities";
 
 export const TOKEN_MODES = ["chat", "code", "work"] as const;
 export type TokenMode = (typeof TOKEN_MODES)[number];
@@ -49,8 +53,22 @@ export interface ToolTokenRow {
   mode: TokenMode;
   combo: TokenCombo;
   toolCount: number;
+  toolIds: readonly string[];
   catalogTokens: number;
   schemaTokens: number;
+}
+
+/** 默认设置下的真实运行能力装配（与 build-options.ts 的权威路径一致）。 */
+export function resolveMeasuredTools(mode: TokenMode): readonly ToolDefinition[] {
+  return resolveRunCapabilities({
+    mode,
+    activeSearchBackend: "off",
+    toolModeOverrides: {},
+    skillModeOverrides: {},
+    chatToolsEnabled: false,
+    toolRegistry,
+    skillRegistry: { getEnabledForMode: () => [] },
+  }).tools;
 }
 
 /** 测量全部 mode × 组合；测后恢复真实可用性状态。 */
@@ -60,12 +78,13 @@ export function measureToolTokens(): ToolTokenRow[] {
     for (const combo of ["default", "all-hosted"] as const) {
       setHostedToolAvailabilityOverride(combo === "all-hosted" ? { ssh: true, storage: true, music: true } : null);
       for (const mode of TOKEN_MODES) {
-        const tools = toolRegistry.getEnabledToolsForMode(mode);
+        const tools = resolveMeasuredTools(mode);
         const catalog = buildToolCatalog(tools);
         rows.push({
           mode,
           combo,
           toolCount: tools.length,
+          toolIds: tools.map((tool) => tool.id),
           catalogTokens: approxTokens(catalog.length),
           schemaTokens: approxTokens(schemaChars(tools)),
         });

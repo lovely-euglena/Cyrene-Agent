@@ -62,6 +62,69 @@ describe("dedicated git config sync (IKJMO8)", () => {
   });
 });
 
+describe("hosted tool configured persistence (!184)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    electronMock.userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "cyrene-hosted-tools-settings-"));
+  });
+
+  it("defaults to both unconfigured and normalizes malformed input", () => {
+    expect(normalizeGeneralSettings({}).hostedToolConfigured).toEqual({ ssh: false, storage: false });
+    expect(normalizeGeneralSettings({ hostedToolConfigured: { ssh: true, storage: "yes" } } as never).hostedToolConfigured)
+      .toEqual({ ssh: true, storage: false });
+  });
+
+  it("round trips through general-settings.json and restores tool visibility after restart", async () => {
+    const first = await import("./settings-facade");
+    first.saveGeneralSettings({ hostedToolConfigured: { ssh: true, storage: true } });
+
+    vi.resetModules();
+    const reloaded = await import("./settings-facade");
+    const general = reloaded.loadGeneralSettings();
+    expect(general.hostedToolConfigured).toEqual({ ssh: true, storage: true });
+
+    const registry = await import("../orchestrator/tools/registry/tool-registry");
+    registry.setHostedToolConfigured({ ssh: false, storage: false });
+    registry.restoreHostedToolConfiguredFromSettings(
+      general.hostedToolConfigured?.ssh,
+      general.hostedToolConfigured?.storage,
+    );
+    await import("../orchestrator/tools/built-in-tools");
+    const ids = new Set(registry.toolRegistry.getEnabledTools().map((tool) => tool.id));
+    expect(ids.has("ssh_exec")).toBe(true);
+    expect(ids.has("cloud_upload")).toBe(true);
+    expect(ids.has("music_play")).toBe(false);
+    registry.setHostedToolConfigured({ ssh: false, storage: false });
+  });
+
+  it("ssh profile save marks and persists configured state (real tool path)", async () => {
+    const first = await import("./settings-facade");
+    const { createSshTools } = await import("../ssh/ssh-tools");
+    const call = vi.fn(async (op: string) => {
+      if (op === "profiles.list") return [];
+      if (op === "profiles.upsert") {
+        return { id: "p-new", name: "NAS", host: "192.168.1.10", port: 22, username: "cyrene", authType: "password", hasPassword: true };
+      }
+      throw new Error(`unexpected op: ${op}`);
+    });
+    const saveTool = createSshTools(call).find((tool) => tool.id === "ssh_profile_save")!;
+    const result = await saveTool.execute({
+      action: "add", name: "NAS", host: "192.168.1.10", username: "cyrene", password: "secret",
+    });
+    expect(result).toContain("已保存");
+
+    vi.resetModules();
+    const reloaded = await import("./settings-facade");
+    expect(reloaded.loadGeneralSettings().hostedToolConfigured).toEqual({ ssh: true, storage: false });
+    const registry = await import("../orchestrator/tools/registry/tool-registry");
+    registry.setHostedToolConfigured({ ssh: false, storage: false });
+    registry.restoreHostedToolConfiguredFromSettings(true, false);
+    await import("../orchestrator/tools/built-in-tools");
+    expect(registry.toolRegistry.getEnabledTools().some((tool) => tool.id === "ssh_exec")).toBe(true);
+    registry.setHostedToolConfigured({ ssh: false, storage: false });
+  });
+});
+
 describe("general theme choice persistence", () => {
   it("keeps the system choice while preserving the legacy light default", () => {
     expect(normalizeGeneralSettings({}).uiTheme).toBe("pearl-white");

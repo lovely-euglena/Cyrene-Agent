@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { toolRegistry, setHostedToolAvailabilityOverride } from "./tool-registry";
+import {
+  toolRegistry,
+  setHostedToolAvailabilityOverride,
+  setHostedToolConfigured,
+  restoreHostedToolConfiguredFromSettings,
+} from "./tool-registry";
 // 副作用 import：built-in-tools 顶层完成全部注册（与 snapshot 测试同模式）
 import "../built-in-tools";
 
@@ -16,7 +21,10 @@ function visibleIds(): Set<string> {
   return new Set(toolRegistry.getEnabledTools().map((t) => t.id));
 }
 
-afterEach(() => setHostedToolAvailabilityOverride(null));
+afterEach(() => {
+  setHostedToolAvailabilityOverride(null);
+  setHostedToolConfigured({ ssh: false, storage: false });
+});
 
 describe("hosted tool availability（#162）", () => {
   it("默认态（无宿主/无曲库）：三组工具全部不可见", () => {
@@ -45,5 +53,16 @@ describe("hosted tool availability（#162）", () => {
     const work = new Set(toolRegistry.getEnabledToolsForMode("work").map((t) => t.id));
     expect(work.has("cloud_profiles")).toBe(true);
     expect(work.has("ssh_exec")).toBe(false);
+  });
+
+  it("配置态真实路径：保存/恢复 settings 标记后对应组可见（不依赖 override 或宿主进程）", () => {
+    setHostedToolConfigured({ ssh: false, storage: false });
+    expect(visibleIds().has("ssh_exec")).toBe(false);
+    restoreHostedToolConfiguredFromSettings(true, false);
+    const ids = visibleIds();
+    for (const id of GROUPS.ssh) expect(ids.has(id), id).toBe(true);
+    expect(ids.has("cloud_upload")).toBe(false);
+    setHostedToolConfigured({ storage: true });
+    expect(visibleIds().has("cloud_upload")).toBe(true);
   });
 });

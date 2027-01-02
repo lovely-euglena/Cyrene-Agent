@@ -1,7 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { measureToolTokens } from "./tool-token-metrics";
-// 副作用：注册全部内置工具
-import "../built-in-tools";
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  approxTokens,
+  formatToolTokenTable,
+  measureToolTokens,
+} from "./tool-token-metrics";
+import { registerAllTools } from "./tool-registration";
+import { setHostedToolAvailabilityOverride, toolRegistry } from "./tool-registry";
+import { buildToolCatalog } from "./tool-catalog";
+import { resolveRunCapabilities } from "../../run-capabilities";
+
+// 副作用：与生产装配一致注册全部工具（built-in-tools + fs/git/moments/life 等）
+registerAllTools({ codeGitService: {} as never, lspManager: {} as never });
 
 /** #164 工具瘦身②——工具区 token 回归门禁。
  *
@@ -11,21 +22,24 @@ import "../built-in-tools";
  * 门禁口径详见 docs/tool-token-baseline.md。
  */
 // !184 P1-3（!188 审查发现）：schema 层原读不存在的 t.parameters，只统计到工具名/描述——
-// 修正为 inputSchema 真实装配后 schemaTokens 大涨（如 chat|default 734→1162），这是
-// 测量修正不是工具区膨胀；catalog 层与 toolCount 不变。基线按修正口径重立。
+// 修正为 inputSchema 真实装配后 schemaTokens 大涨，这是测量修正不是工具区膨胀。
+// !184 P0-3：测量集合改走 resolveRunCapabilities 真实能力装配（chat 仅 chatBuiltin），
+// 并注册全部生产工具；原 getEnabledToolsForMode 模式过滤口径与真实 chat prompt 不符。
 const BASELINE: Record<string, { toolCount: number; catalogTokens: number; schemaTokens: number }> = {
-  "chat|default": { toolCount: 9, catalogTokens: 284, schemaTokens: 1162 },
-  "code|default": { toolCount: 15, catalogTokens: 429, schemaTokens: 2781 },
-  "work|default": { toolCount: 17, catalogTokens: 467, schemaTokens: 3008 },
-  "chat|all-hosted": { toolCount: 13, catalogTokens: 365, schemaTokens: 1857 },
-  "code|all-hosted": { toolCount: 26, catalogTokens: 650, schemaTokens: 5198 },
-  "work|all-hosted": { toolCount: 32, catalogTokens: 769, schemaTokens: 6120 },
+  "chat|default": { toolCount: 3, catalogTokens: 39, schemaTokens: 341 },
+  "code|default": { toolCount: 36, catalogTokens: 855, schemaTokens: 5456 },
+  "work|default": { toolCount: 37, catalogTokens: 853, schemaTokens: 6444 },
+  "chat|all-hosted": { toolCount: 3, catalogTokens: 39, schemaTokens: 341 },
+  "code|all-hosted": { toolCount: 47, catalogTokens: 1076, schemaTokens: 7873 },
+  "work|all-hosted": { toolCount: 52, catalogTokens: 1155, schemaTokens: 9556 },
 };
 
 const TOLERANCE = 1.05;
 
 describe("tool token baseline gate（#164）", () => {
   const rows = measureToolTokens();
+
+  afterEach(() => setHostedToolAvailabilityOverride(null));
 
   it("组合覆盖完整（3 mode × 2 组合）", () => {
     expect(rows).toHaveLength(6);
@@ -53,5 +67,40 @@ describe("tool token baseline gate（#164）", () => {
       console.error("[tool-token-gate] 超限明细：\n" + failures.join("\n"));
     }
     expect(failures, `工具区 token 超基线容差（×${TOLERANCE}）——瘦身改动应让数字下降；有意增大请更新 BASELINE 常量与 docs 基线表`).toEqual([]);
+  });
+
+  it("测量集合与 resolveRunCapabilities 真实能力装配一致（P0-3 口径）", () => {
+    for (const row of rows) {
+      setHostedToolAvailabilityOverride(row.combo === "all-hosted" ? { ssh: true, storage: true, music: true } : null);
+      const capabilities = resolveRunCapabilities({
+        mode: row.mode,
+        activeSearchBackend: "off",
+        toolModeOverrides: {},
+        skillModeOverrides: {},
+        chatToolsEnabled: false,
+        toolRegistry,
+        skillRegistry: { getEnabledForMode: () => [] },
+      });
+      expect(row.toolIds).toEqual(capabilities.tools.map((tool) => tool.id));
+      expect(row.toolCount).toBe(capabilities.tools.length);
+      expect(row.catalogTokens).toBe(approxTokens(buildToolCatalog(capabilities.tools).length));
+    }
+
+    const chatDefault = rows.find((row) => row.mode === "chat" && row.combo === "default")!;
+    expect(chatDefault.toolIds).toEqual(["moments_view", "moments_post", "moments_interact"]);
+    expect(chatDefault.toolIds).not.toContain("read_file");
+    expect(chatDefault.toolIds).not.toContain("ssh_exec");
+    const chatHosted = rows.find((row) => row.mode === "chat" && row.combo === "all-hosted")!;
+    expect(chatHosted.toolIds).toEqual(chatDefault.toolIds);
+  });
+
+  it("docs/tool-token-baseline.md 的表格与当前测量一致且可被 --write 重复生成", () => {
+    const docPath = path.resolve(process.cwd(), "docs/tool-token-baseline.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const table = formatToolTokenTable(rows);
+    expect(doc).not.toContain("undefined");
+    expect(doc).toContain(table);
+    expect(doc.split("\n").filter((line) => line.startsWith("| ")).length).toBe(rows.length + 2);
+    expect(formatToolTokenTable(measureToolTokens())).toBe(table);
   });
 });
