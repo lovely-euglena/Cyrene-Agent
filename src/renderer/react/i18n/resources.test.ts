@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TOOL_GROUP_LABELS } from "../../../shared/tool-groups";
 import en from "./en.json";
 import jaJP from "./ja-JP.json";
 import zhCN from "./zh-CN.json";
@@ -44,6 +45,22 @@ describe("i18n 资源完整性", () => {
       expect(baseKeys.filter((key) => !own.has(key))).toEqual([]);
     },
   );
+
+  it("工具分组组名三语言齐全、非空且与 shared 分组 key 一致", () => {
+    const groupKeys = Object.keys(TOOL_GROUP_LABELS).sort();
+    expect(groupKeys.length).toBe(9);
+    for (const [locale, resource] of Object.entries(RESOURCES)) {
+      const group = (resource.toolPanel as Resource | undefined)?.group as Record<string, unknown> | undefined;
+      expect(group, `${locale} 缺少 toolPanel.group`).toBeTruthy();
+      // 双向比对：既不能漏 key（界面回显原始 key），也不能多出 shared 规则外的 key
+      expect(Object.keys(group ?? {}).sort(), `${locale} toolPanel.group key`).toEqual(groupKeys);
+      for (const key of groupKeys) {
+        const text = group?.[key];
+        expect(typeof text, `${locale} toolPanel.group.${key}`).toBe("string");
+        expect(String(text).trim(), `${locale} toolPanel.group.${key} 不能为空`).not.toBe("");
+      }
+    }
+  });
 
   it("角色名在每种语言里都齐全且无遗留中文", () => {
     const baseNames = Object.keys(RESOURCES[BASE_LOCALE].characterNames as Record<string, string>);

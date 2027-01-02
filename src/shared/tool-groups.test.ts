@@ -51,9 +51,20 @@ describe("!188 P2-1 规则补齐", () => {
   it("send_email 归邮件组（无 email_ 前缀的 exact 成员）", () => {
     expect(groupOfTool("send_email")).toBe("email");
   });
-  it("文件/git 工具归「系统与文件」（名实相符）", () => {
-    for (const id of ["read_file", "write_file", "list_dir", "apply_patch", "search_text", "git_status", "git_push"]) {
+  it("文件/git/文档/代码工具归「系统与文件」（名实相符）", () => {
+    for (const id of [
+      "read_file", "write_file", "list_dir", "apply_patch", "search_text", "read_image", "str_replace",
+      "git_status", "git_push", "Read", "Write", "Edit", "Glob", "Grep",
+      "ast_grep_search", "ast_grep_replace", "lsp",
+      "write_excel", "write_word", "write_pdf", "write_markdown",
+    ]) {
       expect(groupOfTool(id), id).toBe("system");
+    }
+  });
+  it("imported_docs 归知识库；朋友圈/生活/桌面动作留在其他边界", () => {
+    expect(groupOfTool("imported_docs")).toBe("knowledge");
+    for (const id of ["moments_view", "record_expense", "translate", "plan_trip", "play_live2d_action"]) {
+      expect(groupOfTool(id), id).toBe("other");
     }
   });
 });
