@@ -1,17 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LearnExamStatus, LearnExamView } from "../../../../../shared/learn-exam";
+import { learnExamApi } from "../pages/chat-page-bridge";
 import "./LearnExamListPanel.css";
-
-type LearnExamApi = {
-  listByConversation: (conversationId: string) => Promise<LearnExamView[]>;
-  onCreated: (callback: (event: { conversationId: string; examId: string }) => void) => () => void;
-  onChanged: (callback: (event: { conversationId: string; examId: string }) => void) => () => void;
-};
-
-// 与 preload/index.ts learnExamApi / global.d.ts browserPanel 对齐；缺失时组件降级隐藏。
-function learnExamApi(): LearnExamApi | undefined {
-  return (window as typeof window & { learnExam?: LearnExamApi }).learnExam;
-}
 
 const STATUS_META: Readonly<Record<LearnExamStatus, { label: string; tone: string }>> = {
   draft: { label: "待作答", tone: "info" },
@@ -31,14 +21,13 @@ function formatTime(ts: number): string {
 
 interface Props {
   sessionId: string | undefined;
-  /** 试卷打开后的回调（如收起面板），缺省仅开窗。 */
-  onOpenExam?: () => void;
 }
 
 // 本会话试卷列表：自动开卷事件（ChatPage onCreated）之外的兜底入口——
 // 出题完成时若切了会话/模式，事件守卫会吞掉开卷，这里按会话查询找回（issue #171）。
-export function LearnExamListPanel({ sessionId, onOpenExam }: Props) {
+export function LearnExamListPanel({ sessionId }: Props) {
   const [exams, setExams] = useState<LearnExamView[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
@@ -46,12 +35,22 @@ export function LearnExamListPanel({ sessionId, onOpenExam }: Props) {
   const refresh = useCallback(async (conversationId: string | undefined) => {
     const api = learnExamApi();
     if (!conversationId || !api) return;
-    const next = await api.listByConversation(conversationId).catch(() => null);
-    if (sessionIdRef.current !== conversationId) return; // 会话已切走，丢弃过期结果
-    setExams(next ?? []);
+    try {
+      const next = await api.listByConversation(conversationId);
+      if (sessionIdRef.current !== conversationId) return; // 会话已切走，丢弃过期结果
+      setExams([...next].sort((a, b) => b.updatedAt - a.updatedAt));
+      setLoadError(null);
+    } catch (error) {
+      if (sessionIdRef.current !== conversationId) return;
+      console.warn("[learn-exam] 拉取本会话试卷失败", conversationId, error);
+      setExams(null);
+      setLoadError("试卷列表加载失败，请稍后重试。");
+    }
   }, []);
 
   useEffect(() => {
+    setExams(null);
+    setLoadError(null);
     void refresh(sessionId);
   }, [sessionId, refresh]);
 
@@ -68,13 +67,20 @@ export function LearnExamListPanel({ sessionId, onOpenExam }: Props) {
     return () => { offCreated(); offChanged(); };
   }, [refresh]);
 
-  if (!sessionId || exams === null) return null;
-  const api = learnExamApi();
+  if (!sessionId || (exams === null && loadError === null)) return null;
+  const list = exams ?? [];
 
   function openExam(exam: LearnExamView): void {
-    void (window as typeof window & { browserPanel?: { openExam?: (examId: string, conversationId: string) => Promise<boolean> } })
-      .browserPanel?.openExam?.(exam.examId, exam.conversationId);
-    onOpenExam?.();
+    const pending = window.browserPanel?.openExam(exam.examId, exam.conversationId);
+    if (!pending) {
+      console.warn("[learn-exam] 打开试卷失败（browserPanel 不可用）", exam.examId);
+      return;
+    }
+    void pending
+      .then((opened) => {
+        if (!opened) console.warn("[learn-exam] 打开试卷失败（openExam 返回 false）", exam.examId);
+      })
+      .catch((error) => console.warn("[learn-exam] 打开试卷异常", exam.examId, error));
   }
 
   return (
@@ -86,15 +92,17 @@ export function LearnExamListPanel({ sessionId, onOpenExam }: Props) {
         aria-expanded={open}
       >
         <span>本会话试卷</span>
-        <span className="learn-exam-list__count">{exams.length > 0 ? exams.length : ""}</span>
+        <span className="learn-exam-list__count">{list.length > 0 ? list.length : ""}</span>
         <span className="learn-exam-list__chevron" aria-hidden="true">{open ? "▾" : "▸"}</span>
       </button>
       {open && (
-        exams.length === 0 ? (
+        loadError ? (
+          <div className="learn-exam-list__empty">{loadError}</div>
+        ) : list.length === 0 ? (
           <div className="learn-exam-list__empty">本会话暂无试卷，出题完成后会出现在这里。</div>
         ) : (
           <ul className="learn-exam-list__items">
-            {exams.map((exam) => {
+            {list.map((exam) => {
               const meta = STATUS_META[exam.status] ?? STATUS_META.draft;
               return (
                 <li key={exam.examId}>
@@ -115,9 +123,6 @@ export function LearnExamListPanel({ sessionId, onOpenExam }: Props) {
             })}
           </ul>
         )
-      )}
-      {api === undefined && open && (
-        <div className="learn-exam-list__empty">考试组件未就绪，请重启应用后重试。</div>
       )}
     </div>
   );

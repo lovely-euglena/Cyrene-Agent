@@ -1964,7 +1964,7 @@ export function ChatPage({ onOpenSettings, scheduledTasksNavigation = 0 }: { onO
           />
         )}
         {mode === "learn" && activeSessionId && (
-          <LearnExamListPanel sessionId={activeSessionId} />
+          <LearnExamListPanel key={activeSessionId} sessionId={activeSessionId} />
         )}
         {mode === "code" && activeSessionId && (
           <CodeGitPanel
