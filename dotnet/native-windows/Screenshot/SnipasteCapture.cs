@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -130,14 +131,15 @@ internal static class SnipasteCapture
                 "SNIPASTE_NOT_FOUND",
                 "未检测到 Snipaste，请在设置中填写 Snipaste.exe 路径");
 
-        // 版本预检（#178）：`snip` CLI 是 Beta 版特性，稳定版收到参数会弹
-        // "命令行参数错误"。预检命中稳定版时给可读错误，不再触发弹窗。
+        // 版本预检（#178 / !180 复审）：`--block` 自 Snipaste 2.11 起提供（稳定版
+        // 同样支持，不能再按 Beta 标记判定）。低于 2.11（含旧 Beta）收到参数会让
+        // Snipaste 弹"命令行参数错误"；预检命中低版本时给可读错误，不再触发弹窗。
         var cliSupport = DetectCliSupport(exe);
-        if (cliSupport == CliSupport.Stable)
+        if (cliSupport == CliSupport.Unsupported)
         {
             throw new SnipasteCaptureException(
                 "SNIPASTE_CLI_UNSUPPORTED",
-                "当前 Snipaste 是稳定版，不支持命令行截图（需要 Beta 版）。请升级 Snipaste Beta，或改用系统截图后粘贴。");
+                "当前 Snipaste 版本低于 2.11，不支持命令行截图（需 Snipaste 2.11 及以上版本）。请升级 Snipaste，或改用系统截图后粘贴。");
         }
 
         EnsureResidentRunning(exe, options.ResidentTimeoutMs);
@@ -157,16 +159,16 @@ internal static class SnipasteCapture
         if (after is null || (before is not null && before.AsSpan().SequenceEqual(after)))
         {
             // 行为探测兜底（#178）：版本读不出（Unknown）时，"CLI 进程秒退 +
-            // 剪贴板无变化"大概率是稳定版拒绝参数（弹窗后退出），报可读的
-            // CLI 不支持而非误导性的"已取消"。
-            // !180 P1-1 收窄（与 TS 侧对齐）：Beta「转发给常驻进程后立即退出」
-            // 也是秒退（exit 0），用户选区超过等待窗时剪贴板尚无变化；加退出码
-            // 判别——转发成功/主动取消 exit 0 保持取消语义，非零退出才报不支持。
+            // 剪贴板无变化"大概率是低于 2.11 的版本拒绝 `--block`（弹窗后退出），
+            // 报可读的 CLI 不支持而非误导性的"已取消"。
+            // !180 P1-1 收窄（与 TS 侧对齐）：「转发给常驻进程后立即退出」也是
+            // 秒退（exit 0），用户选区超过等待窗时剪贴板尚无变化；加退出码判别——
+            // 转发成功/主动取消 exit 0 保持取消语义，非零退出才报不支持。
             if (cliSupport == CliSupport.Unknown && sw.ElapsedMilliseconds < QuickExitMs && exitCode != 0)
             {
                 throw new SnipasteCaptureException(
                     "SNIPASTE_CLI_UNSUPPORTED",
-                    "Snipaste 未接受命令行截图参数（CLI 进程秒退且剪贴板无变化，疑似稳定版）。请升级 Snipaste Beta，或改用系统截图后粘贴。");
+                    "Snipaste 未接受命令行截图参数（CLI 进程秒退且剪贴板无变化，可能版本低于 2.11）。请升级 Snipaste，或改用系统截图后粘贴。");
             }
             throw new SnipasteCaptureException("SCREENSHOT_CANCELLED", "已取消截图");
         }
@@ -187,8 +189,8 @@ internal static class SnipasteCapture
 
     private enum CliSupport
     {
-        Beta,
-        Stable,
+        Supported,
+        Unsupported,
         Unknown,
     }
 
@@ -196,8 +198,14 @@ internal static class SnipasteCapture
     // 1.5s 内退出（SnipasteCaptureException 走可读指引，与 TS 侧阈值一致）。
     private const long QuickExitMs = 1500;
 
-    /// <summary>读 exe 版本信息判 CLI 支持度：Beta 标记=beta；有版本但无标记=stable；
-    /// 读取失败/无版本=unknown（调用方转行为探测兜底）。</summary>
+    // 官方更新日志 v2.11（2025-12-08）新增命令行选项 `--block [SECONDS]`；
+    // 稳定版与 Beta 同源，按版本号阈值 2.11 判定，不再看 Beta 标记。
+    private const int BlockMinMajor = 2;
+    private const int BlockMinMinor = 11;
+    private static readonly Regex VersionPattern = new(@"(\d+)\.(\d+)(?:\.(\d+))?", RegexOptions.Compiled);
+
+    /// <summary>读 exe 版本信息判 CLI 支持度：版本号 >= 2.11 支持 `--block`；
+    /// 更低版本（含旧 Beta）不支持；读取失败/无法解析=unknown（走行为探测兜底）。</summary>
     private static CliSupport DetectCliSupport(string exe)
     {
         try
@@ -205,9 +213,15 @@ internal static class SnipasteCapture
             var info = FileVersionInfo.GetVersionInfo(exe);
             var text = $"{info.ProductVersion} {info.FileVersion}".Trim();
             if (text.Length == 0) return CliSupport.Unknown;
-            return text.Contains("beta", StringComparison.OrdinalIgnoreCase)
-                ? CliSupport.Beta
-                : CliSupport.Stable;
+            var match = VersionPattern.Match(text);
+            if (!match.Success) return CliSupport.Unknown;
+            if (!int.TryParse(match.Groups[1].Value, out var major) ||
+                !int.TryParse(match.Groups[2].Value, out var minor))
+            {
+                return CliSupport.Unknown;
+            }
+            var supported = major > BlockMinMajor || (major == BlockMinMajor && minor >= BlockMinMinor);
+            return supported ? CliSupport.Supported : CliSupport.Unsupported;
         }
         catch
         {

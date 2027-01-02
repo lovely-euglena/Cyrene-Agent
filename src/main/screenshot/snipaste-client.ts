@@ -29,7 +29,7 @@ import type {
   ScreenshotResult,
 } from "./helper-client";
 import { SNIPASTE_EXE_NAME } from "./snipaste-detect";
-import { detectSnipasteCliSupport, isQuickExit, type SnipasteCliSupport } from "./snipaste-cli-support";
+import { detectSnipasteCliSupport, isQuickExit } from "./snipaste-cli-support";
 
 export interface SnipasteChildProcess {
   on(event: "error", listener: (error: Error) => void): unknown;
@@ -154,8 +154,6 @@ export class SnipasteScreenshotClient implements ScreenshotHelperClient {
   /** 在途截图互斥（P1 修复）：chat-button 与 hotkey 并发触发时防止
    * before/after 剪贴板判定交叉污染（A 的基准被 B 的截图判成取消）。 */
   private inFlight = false;
-  /** 最近一次预检的 CLI 支持度（start 内刷新；unknown 时启用秒退行为探测）。 */
-  private cliSupport: SnipasteCliSupport = "unknown";
 
   async start(
     mode: ScreenshotMode,
@@ -165,12 +163,13 @@ export class SnipasteScreenshotClient implements ScreenshotHelperClient {
     const executable = this.executable;
     if (!executable) throw new Error("SNIPASTE_NOT_FOUND");
 
-    // 版本预检（#178）：稳定版没有 `snip` CLI，直接发参数会让 Snipaste 本体
-    // 弹"命令行参数错误"。预检命中稳定版时给可读错误，不再触发弹窗。
+    // 版本预检（#178 / !180 复审）：`--block` 自 Snipaste 2.11 起提供（稳定版
+    // 同样支持，不能再按 Beta 标记判定）。低于 2.11（含旧 Beta）收到参数会让
+    // 本体弹"命令行参数错误"，预检直接给可读错误，不再触发弹窗。
+    // 支持度保存在本次 start 的局部变量中，避免并发预检互相覆盖判定。
     const cliSupport = await detectSnipasteCliSupport(executable, this.options.readVersionImpl);
-    this.cliSupport = cliSupport;
-    if (cliSupport === "stable") {
-      this.options.logger?.debug("[Snipaste] 版本预检：稳定版无命令行截图支持", executable);
+    if (cliSupport === "unsupported") {
+      this.options.logger?.debug("[Snipaste] 版本预检：低于 2.11，无 --block 命令行支持", executable);
       throw new Error("SNIPASTE_CLI_UNSUPPORTED");
     }
 
@@ -201,14 +200,13 @@ export class SnipasteScreenshotClient implements ScreenshotHelperClient {
       const after = await this.waitForClipboardChange(before);
       if (!after || (before !== null && before.equals(after))) {
         // 行为探测兜底（#178）：版本信息读不出（unknown）时，"CLI 进程秒退 +
-        // 剪贴板无变化"大概率是稳定版拒绝了参数（弹窗后退出）——报可读的
-        // CLI 不支持，而不是误导性的"已取消"。
-        // !180 P1-1 收窄：生产 cliSupport 恒为 unknown，原兜底是线上唯一新增行为，
-        // 但 Beta「转发给常驻进程后立即退出」也是秒退（exit 0）——用户选区耗时超过
-        // 轮询窗时剪贴板无变化，会被误报「请升级 Snipaste Beta」（用户本来就是
-        // Beta）。加退出码判别：转发成功/主动取消 exit 0 走取消语义；拒参/异常
-        // 退出（非零码）才报 CLI 不支持；exitCode 为 null（信号终止）同样保持取消。
-        if (this.cliSupport === "unknown" && isQuickExit(elapsedMs) && exitCode !== null && exitCode !== 0) {
+        // 剪贴板无变化"大概率是低于 2.11 的版本拒绝了 `--block`（弹窗后退出）——
+        // 报可读的 CLI 不支持，而不是误导性的"已取消"。
+        // !180 P1-1 收窄：「转发给常驻进程后立即退出」也是秒退（exit 0）——用户
+        // 选区耗时超过轮询窗时剪贴板无变化，会被误报 CLI 不支持。加退出码判别：
+        // 转发成功/主动取消 exit 0 走取消语义；拒参/异常退出（非零码）才报 CLI
+        // 不支持；exitCode 为 null（信号终止）同样保持取消。
+        if (cliSupport === "unknown" && isQuickExit(elapsedMs) && exitCode !== null && exitCode !== 0) {
           throw new Error("SNIPASTE_CLI_UNSUPPORTED");
         }
         throw new Error("SCREENSHOT_CANCELLED:user");

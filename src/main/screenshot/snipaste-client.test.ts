@@ -59,8 +59,8 @@ function createClient(
     screenshotDirectory: path.join("C:\\", "shots"),
     readClipboardPng: () => null,
     isProcessRunningImpl: async () => true,
-    // 默认 Beta 版本：既有用例保持原 CLI/取消语义；CLI 支持度专用用例单独注入
-    readVersionImpl: () => "2.8.8 Beta",
+    // 默认最新稳定版 2.11.3（>= 2.11 支持 --block）：既有用例保持原 CLI/取消语义
+    readVersionImpl: () => "2.11.3",
     createRequestId: () => REQUEST_ID,
     writeFileImpl: async (filePath, data) => {
       writes.push({ filePath, data });
@@ -126,10 +126,78 @@ describe("SnipasteScreenshotClient", () => {
     await expect(client.start("clipboard-and-file", "chat-button")).rejects.toThrow("SCREENSHOT_CANCELLED:user");
   });
 
-  it("版本预检：稳定版（无 Beta 标记）不发 CLI 参数，直接抛 SNIPASTE_CLI_UNSUPPORTED", async () => {
-    const { client, calls } = createClient({ readVersionImpl: () => "2.8.8" });
-    await expect(client.start("clipboard-and-file", "chat-button")).rejects.toThrow("SNIPASTE_CLI_UNSUPPORTED");
-    expect(calls.join("\n")).not.toContain("snip");
+  it("版本预检：最新稳定版 2.11.3（无 Beta 标记）支持 --block，正常发 CLI 参数（复审）", async () => {
+    const image = pngBuffer(640, 480);
+    let clipboard: Buffer | null = null;
+    const { client, calls } = createClient({
+      readVersionImpl: () => "2.11.3 2.11.3",
+      readClipboardPng: () => clipboard,
+      spawnImpl: (command, args) => {
+        calls.push([command, ...args].join(" "));
+        const child = createFakeChild();
+        setTimeout(() => {
+          clipboard = image;
+          child.emit("exit", 0);
+        }, 0);
+        return child;
+      },
+    });
+    await expect(client.start("clipboard-and-file", "chat-button")).resolves.toMatchObject({ width: 640, height: 480 });
+    expect(calls[0]).toContain("snip --block -o clipboard");
+  });
+
+  it("版本预检：低于 2.11（含旧 Beta）不发 CLI 参数，直接抛 SNIPASTE_CLI_UNSUPPORTED", async () => {
+    for (const version of ["2.10.8", "2.8.8 Beta"]) {
+      const { client, calls } = createClient({ readVersionImpl: () => version });
+      await expect(client.start("clipboard-and-file", "chat-button"), version).rejects.toThrow("SNIPASTE_CLI_UNSUPPORTED");
+      expect(calls.join("\n")).not.toContain("snip");
+    }
+  });
+
+  it("并发预检互不覆盖：B 判 unsupported 不改写 A 的 unknown 秒退判定（复审 P2-2）", async () => {
+    const resolvers: Array<(version: string | null) => void> = [];
+    let releaseResident!: () => void;
+    const residentGate = new Promise<boolean>((resolve) => {
+      releaseResident = () => resolve(true);
+    });
+    let residentChecks = 0;
+    const { client } = createClient({
+      readVersionImpl: () => new Promise<string | null>((resolve) => {
+        resolvers.push(resolve);
+      }),
+      isProcessRunningImpl: () => {
+        residentChecks += 1;
+        return residentGate;
+      },
+      readClipboardPng: () => null,
+      clipboardPollWindowMs: 1,
+      sleepImpl: async () => undefined,
+      spawnImpl: () => {
+        const child = createFakeChild();
+        setTimeout(() => child.emit("exit", 1), 0);
+        return child;
+      },
+    });
+    const waitUntil = async (predicate: () => boolean) => {
+      for (let i = 0; i < 50; i += 1) {
+        if (predicate()) return;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      throw new Error("condition not met");
+    };
+
+    // A 读到 unknown 后卡在常驻进程探测；期间 B 读到 2.10.8 并抛 unsupported。
+    const first = client.start("clipboard-and-file", "chat-button").catch((error: Error) => error);
+    await waitUntil(() => resolvers.length === 1);
+    const second = client.start("clipboard-and-file", "chat-button").catch((error: Error) => error);
+    await waitUntil(() => resolvers.length === 2);
+    resolvers[0](null);
+    await waitUntil(() => residentChecks === 1);
+    resolvers[1]("2.10.8");
+    expect((await second).message).toContain("SNIPASTE_CLI_UNSUPPORTED");
+
+    releaseResident();
+    expect((await first).message).toContain("SNIPASTE_CLI_UNSUPPORTED");
   });
 
   it("行为探测兜底：unknown 版本 + CLI 秒退非零退出 + 剪贴板无变化 → SNIPASTE_CLI_UNSUPPORTED", async () => {
@@ -146,7 +214,7 @@ describe("SnipasteScreenshotClient", () => {
     await expect(client.start("clipboard-and-file", "chat-button")).rejects.toThrow("SNIPASTE_CLI_UNSUPPORTED");
   });
 
-  it("Beta 转发秒退（exit 0）+ 选区耗时超轮询窗 → 保持取消语义，不误报 CLI 不支持（!180 P1-1）", async () => {
+  it("转发秒退（exit 0）+ 选区耗时超轮询窗 → 保持取消语义，不误报 CLI 不支持（!180 P1-1）", async () => {
     const { client } = createClient({
       readVersionImpl: () => null,
       readClipboardPng: () => null, // 用户选区超过轮询窗：剪贴板尚无变化
