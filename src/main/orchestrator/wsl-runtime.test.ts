@@ -56,6 +56,11 @@ describe("decodeWslText", () => {
     expect(decodeWslText(buffer)).toBe(text);
   });
 
+  it("奇数长度且含 NUL 的 UTF-16LE 片段仍按 UTF-16LE 解码", () => {
+    const buffer = Buffer.concat([Buffer.from("WSL", "utf16le"), Buffer.from([0x00])]);
+    expect(decodeWslText(buffer)).toBe("WSL");
+  });
+
   it("空缓冲返回空串", () => {
     expect(decodeWslText(Buffer.alloc(0))).toBe("");
   });

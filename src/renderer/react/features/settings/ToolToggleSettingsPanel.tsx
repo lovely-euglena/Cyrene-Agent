@@ -3,7 +3,7 @@ import { Card } from "../../components/ui/Card";
 // 职责：各模式（Work/Code/Learn/Chat）下的工具可见性开关 + Chat 工具增强总开关；
 // 与「工具配置」页（参数/密钥/权限配置）职责互补，这边只管开关。
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeftRight,
@@ -175,6 +175,9 @@ export function ToolToggleSettingsPanel() {
   const [chatToolsEnabled, setChatToolsEnabled] = useState(false);
   // IKJUG8：进入页面/切换模式时冻结的列表顺序快照（开启优先 + id 字母序）。
   const [orderSnapshot, setOrderSnapshot] = useState<string[]>([]);
+  // 当前模式的事件侧镜像：加载完成时据此计算首帧快照，避免加载期间已切 tab 仍按初始 code 排序。
+  // 只在事件处理内同步（不在 render 期写入），满足并发渲染安全。
+  const tabRef = useRef<TabKey>("code");
 
   useEffect(() => {
     let cancelled = false;
@@ -190,8 +193,9 @@ export function ToolToggleSettingsPanel() {
         const loadedOverrides = ov as Overrides;
         setTools(loadedCatalog);
         setOverrides(loadedOverrides);
-        // 与 loading=false 同批提交首帧快照，避免渲染后才补算导致的一帧旧顺序/闪动（!131 P2-3）。
-        setOrderSnapshot(buildToolOrder(loadedCatalog, "code", loadedOverrides));
+        // 与 loading=false 同批提交首帧快照，避免渲染后才补算导致的一帧旧顺序/闪动（!131 P2-3）；
+        // 若加载期间用户已切 tab，按当前 tab 计算（而不是写死初始 code）。
+        setOrderSnapshot(buildToolOrder(loadedCatalog, tabRef.current, loadedOverrides));
         setChatToolsEnabled((general as { chatToolsEnabled?: boolean }).chatToolsEnabled === true);
       })
       .catch((err) => console.warn("[ToolToggleSettingsPanel] load failed:", err))
@@ -233,14 +237,16 @@ export function ToolToggleSettingsPanel() {
       ?.saveGeneral?.(payload)
       ?.catch((err) => console.warn("[ToolToggleSettingsPanel] save general failed:", err));
     if (next) {
+      tabRef.current = "chat";
       setTab("chat");
       setOrderSnapshot(buildToolOrder(tools, "chat", nextOverrides));
-    } else if (tab === "chat") {
+    } else if (tabRef.current === "chat") {
       // 关总开关时若停在 Chat tab，回退到 Code（避免 tab 悬空）。
+      tabRef.current = "code";
       setTab("code");
       setOrderSnapshot(buildToolOrder(tools, "code", nextOverrides));
     }
-  }, [overrides, tab, tools]);
+  }, [overrides, tools]);
 
   const TABS = useMemo(
     () => (chatToolsEnabled ? [...BASE_TABS, { key: "chat" as TabKey, label: "Chat" }] : BASE_TABS),
@@ -250,10 +256,11 @@ export function ToolToggleSettingsPanel() {
   // IKJUG8：仅在切换模式时按当前开关状态重算快照；切换开关只更新 overrides，不重排列表。
   // 进入页面/目录加载完成时已在上方与 tools/overrides 同批计算，避免首帧旧顺序。
   const changeTab = useCallback((nextTab: TabKey) => {
-    if (nextTab === tab) return;
+    if (nextTab === tabRef.current) return;
+    tabRef.current = nextTab;
     setTab(nextTab);
     setOrderSnapshot(buildToolOrder(tools, nextTab, overrides));
-  }, [overrides, tab, tools]);
+  }, [overrides, tools]);
 
   const visibleTools = useMemo(() => {
     const kw = filter.trim().toLowerCase();

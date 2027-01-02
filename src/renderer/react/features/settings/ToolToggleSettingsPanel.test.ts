@@ -100,6 +100,51 @@ describe("ToolToggleSettingsPanel 排序快照", () => {
     expect(rowNames(remounted)).toEqual(["Alpha", "Beta", "Zeta"]);
   });
 
+  it("加载完成前切换模式时，加载完成后按当前模式排序", async () => {
+    let resolveCatalog!: (value: MockTool[]) => void;
+    let resolveOverrides!: (value: Overrides) => void;
+    let resolveGeneral!: (value: { chatToolsEnabled: boolean }) => void;
+    const catalog = new Promise<MockTool[]>((resolve) => { resolveCatalog = resolve; });
+    const overrides = new Promise<Overrides>((resolve) => { resolveOverrides = resolve; });
+    const general = new Promise<{ chatToolsEnabled: boolean }>((resolve) => { resolveGeneral = resolve; });
+    Object.assign(window, {
+      settings: {
+        getToolCatalog: vi.fn(() => catalog),
+        getToolModeOverrides: vi.fn(() => overrides),
+        getGeneral: vi.fn(() => general),
+        setToolModeOverride: vi.fn(async () => {}),
+        saveGeneral: vi.fn(async () => ({})),
+      },
+    });
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    await act(async () => { root.render(createElement(ToolToggleSettingsPanel)); });
+
+    // 目录尚未加载完成时先切到 Work
+    const workTab = Array.from(host.querySelectorAll<HTMLButtonElement>(".tool-panel__tab"))
+      .find((button) => button.textContent?.trim() === "Work");
+    if (!workTab) throw new Error("Work tab not found");
+    await act(async () => { workTab.click(); });
+
+    await act(async () => {
+      resolveCatalog(CATALOG);
+      // Code 与 Work 的开启集合不同：Code 开 alpha/zeta，Work 开 beta/zeta
+      resolveOverrides({
+        alpha: { code: true, work: false },
+        beta: { code: false, work: true },
+        zeta: { code: true, work: true },
+      });
+      resolveGeneral({ chatToolsEnabled: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // 应按当前 Work 模式排序（Beta, Zeta, Alpha），而不是写死的初始 Code（Alpha, Zeta, Beta）
+    expect(rowNames(host)).toEqual(["Beta", "Zeta", "Alpha"]);
+  });
+
   it("切换模式时按当前模式开关状态重算快照", async () => {
     installSettings({
       alpha: { code: false, work: true },

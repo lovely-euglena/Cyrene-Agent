@@ -100,12 +100,12 @@ export function decodeWslText(buffer: Buffer): string {
     if (i % 2 === 0) evenZeros++;
     else oddZeros++;
   }
-  const looksUtf16Le = sample >= 2
-    && sample % 2 === 0
-    && (
-      zeros > sample / 4
-      || (oddZeros >= 2 && oddZeros > evenZeros * 2 && oddZeros >= sample / 16)
-    );
+  const looksUtf16Le = zeros > sample / 4
+    || (sample >= 2
+      && sample % 2 === 0
+      && oddZeros >= 2
+      && oddZeros > evenZeros * 2
+      && oddZeros >= sample / 16);
   return looksUtf16Le ? buffer.toString("utf16le") : buffer.toString("utf8");
 }
 
