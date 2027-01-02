@@ -6,6 +6,9 @@ import type { ToolContext } from "../registry/tool-context";
 import { clearImageCaptionCache, inferImageMimeFromUrl, readImageUrlTool } from "./read-image-url-tool";
 import { captionImage } from "../../vision-captioner";
 import { resolveToolImageDelivery } from "../../image-router";
+import { ContextRefRegistry } from "../../context-ref-registry";
+import { toolResultMessage } from "../../harness/tool-round";
+import { sanitizeMessageForPersistence } from "../../harness/tool-image-content";
 
 // 视觉配置链路打桩：设置读取 → 路由判定 → 视觉调用
 vi.mock("../../../settings/model-settings", () => ({
@@ -96,5 +99,54 @@ describe("read_image_url 结果缓存", () => {
     );
     expect(second).toContain("星空");
     expect(second.startsWith("[缓存]")).toBe(false);
+  });
+
+  it("先解析路由再查缓存：direct 路径不被旧的 caption 缓存拦截（审查 !149 P2-1）", async () => {
+    captionImageMock.mockResolvedValue("旧的转述文本");
+    const url = "https://cache-test.example.com/route.jpg";
+    const first = await readImageUrlTool.execute({ url }, ctxWith("图里是什么"));
+    expect(first).toContain("旧的转述文本");
+
+    const deliveryMock = vi.mocked(resolveToolImageDelivery);
+    deliveryMock.mockReturnValueOnce({ mode: "direct" });
+    const refs = new ContextRefRegistry();
+    const direct = await readImageUrlTool.execute({ url }, {
+      userQuery: "图里是什么",
+      conversationId: "conv-route",
+      runId: "run-route",
+      contextRefs: refs,
+    });
+    expect(direct).not.toContain("[缓存]");
+    expect(direct).toContain("[图片直发:");
+    expect(captionImageMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("read_image_url 远程 URL 图片直发后，持久化脱敏折叠为字符串且恢复不再重放图片块（审查 !149 P1-1）", async () => {
+    const deliveryMock = vi.mocked(resolveToolImageDelivery);
+    deliveryMock.mockReturnValueOnce({ mode: "direct" });
+    const refs = new ContextRefRegistry();
+    const url = "https://cache-test.example.com/direct.png";
+    const output = await readImageUrlTool.execute({ url }, {
+      userQuery: "看看",
+      conversationId: "conv-persist",
+      runId: "run-persist",
+      contextRefs: refs,
+    });
+    expect(output).toContain("[图片直发:");
+
+    const message = toolResultMessage(
+      { id: "tc-url", name: "read_image_url", arguments: "{}" },
+      { outcome: "success", output },
+      "conv-persist",
+      refs,
+    );
+    expect(Array.isArray(message.content)).toBe(true);
+    expect(JSON.stringify(message.content)).toContain(url);
+
+    const persisted = sanitizeMessageForPersistence(message);
+    expect(typeof persisted.content).toBe("string");
+    expect(JSON.stringify(persisted)).not.toContain('"type":"image_url"');
+    expect(JSON.stringify(persisted)).not.toContain('"image_url":{');
+    expect(JSON.stringify(persisted)).toContain("持久化记录不保存图片链接");
   });
 });

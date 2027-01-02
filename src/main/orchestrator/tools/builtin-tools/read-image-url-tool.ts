@@ -60,17 +60,9 @@ async function executeReadImageUrl(
     return "[错误] url 必须以 http:// 或 https:// 开头";
   }
 
-  // 缓存命中：直接复用并标注生成时间（命中时连视觉模型配置都不用加载）
-  const userQuery = ctx?.userQuery ?? "";
-  const cacheKey = url + "||" + userQuery;
-  const hit = captionCache.get(cacheKey);
-  if (hit) {
-    const generatedAt = new Date(hit.at).toLocaleString("zh-CN", { hour12: false });
-    return "[缓存] 此描述生成于 " + generatedAt + "，30 分钟内复用\n\n" + hit.value;
-  }
-
   // 多模态直发（IKLRQH）：URL 直接作为 image_url 块挂 tool 结果，厂商拉图一次完成；
   // 纯文本主模型：URL 直传独立视觉模型转述（本机不下载）
+  const userQuery = ctx?.userQuery ?? "";
   const router = await import("../../image-router");
   let settings: import("../../image-router").ImageRouteSettings;
   if (ctx?.imageRouteSettings) {
@@ -101,6 +93,14 @@ async function executeReadImageUrl(
     return "[错误·配置] " + delivery.reason;
   }
 
+  // caption 路径先解析路由再查缓存：direct 已在上面返回，不会命中旧的转述缓存。
+  const cacheKey = url + "||" + userQuery;
+  const hit = captionCache.get(cacheKey);
+  if (hit) {
+    const generatedAt = new Date(hit.at).toLocaleString("zh-CN", { hour12: false });
+    return "[缓存] 此描述生成于 " + generatedAt + "，30 分钟内复用\n\n" + hit.value;
+  }
+
   console.log(LOG_PREFIX, "read_image_url:", url);
 
   // URL 直传：厂商服务器自行拉图，本机不下载
@@ -128,7 +128,7 @@ export const readImageUrlTool: ToolDefinition = {
   id: "read_image_url",
   name: "读取网络图片",
   description:
-    "把公网图片 URL 交给主模型或视觉模型查看：按当前模型与协议路由——多模态主模型（OpenAI 兼容 / Anthropic 原生）通常直接随工具结果附带图片；responses 协议、bmp/svg 等非直发格式、纯文本主模型，或配置独立视觉模型时转述成文字；OpenAI 兼容端点拒绝直发（HTTP 400）时会自动剥图转述重试一次。图片由模型厂商服务器直接拉取，" +
+    "把公网图片 URL 交给主模型或视觉模型查看：按当前模型与协议路由——多模态主模型在 OpenAI 兼容 / Anthropic 原生协议下默认随工具结果直发图片（Anthropic 已配置独立视觉模型时优先转述）；纯文本主模型、responses 协议、bmp/svg 等非直发格式在配置独立视觉模型时转述成文字，未配置则返回可操作拒绝；OpenAI 兼容端点拒绝直发（HTTP 400）时会自动剥图转述重试一次。图片由模型厂商服务器直接拉取，" +
     "本机不下载，适合快速看一眼网上的图。\n\n" +
     "何时用：\n" +
     "- 对话/网页里出现图片 URL，用户问'这图里是什么'\n" +

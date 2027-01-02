@@ -183,7 +183,7 @@ export function registerBrowserPageTools(controller: BrowserPanelController): vo
     },
   });
   actionTool({
-    id: "browser_screenshot", name: "查看网页截图", description: "截取右侧绑定标签当前可见网页视口并交给主模型查看（多模态主模型直接看图；纯文本主模型走独立视觉模型转述）。截图不包含桌面、侧栏工具栏或地址栏。",
+    id: "browser_screenshot", name: "查看网页截图", description: "截取右侧绑定标签当前可见网页视口并交给主模型查看：多模态主模型在 OpenAI 兼容 / Anthropic 原生协议下直接看图（Anthropic 已配置独立视觉模型时优先转述）；纯文本主模型、responses 协议或非直发格式在配置独立视觉模型时转述，未配置则返回可操作拒绝；OpenAI 兼容端点直发被 HTTP 400 拒绝时自动剥图转述重试一次。截图不包含桌面、侧栏工具栏或地址栏。",
     schema: { question: { type: "string", description: "可选；告诉模型重点检查什么（转述模式下传给视觉模型）" } }, effect: "read", risk: "network",
     execute: async (args, ctx) => {
       const capture = await controller.captureControlScreenshot(browserOwner(ctx));

@@ -16,7 +16,7 @@ import type { ToolDefinition } from "../tools/registry/tool-registry";
 import type { ToolContext } from "../tools/registry/tool-context";
 import type { PromptLayers } from "../prompt-layers";
 import { runCyreneHarness } from "../harness";
-import type { AgentState, HarnessConfig, HarnessInput } from "../harness";
+import type { AgentState, HarnessConfig, HarnessInput, HarnessResult } from "../harness";
 import type { OrchestratorStepFrame } from "./protocol";
 import type {
   HarnessSessionWorkerOptions,
@@ -78,36 +78,45 @@ export function createHarnessStepRunner(
     let state: AgentState | undefined = request.state;
     let sawCheckpoint = false;
 
-    const result = await runCyreneHarness({
-      systemPrompt: environment.systemPrompt ?? environment.promptLayers.stablePrefix,
-      promptLayers: environment.promptLayers,
-      messages: request.messages,
-      runId: `${request.step.callId}:${request.step.stepId}`,
-      ...(request.state ? { initialState: request.state } : {}),
-      tools: environment.tools,
-      vendorConfig: environment.vendorConfig,
-      ...(environment.config ? { config: environment.config } : {}),
-      signal: request.signal,
-      onEvent: request.emit,
-      onCheckpoint: (checkpoint) => {
-        messages = checkpoint.messages;
-        state = checkpoint.state;
-        sawCheckpoint = true;
-        environment.onCheckpoint?.(checkpoint);
-      },
-      ...(environment.toolContext ? { toolContext: environment.toolContext } : {}),
-      ...(environment.checkPermission ? { checkPermission: environment.checkPermission } : {}),
-      ...(environment.toolOutputStore ? { toolOutputStore: environment.toolOutputStore } : {}),
-      ...(environment.executionLedger ? { executionLedger: environment.executionLedger } : {}),
-      ...(environment.taskExecutor ? { taskExecutor: environment.taskExecutor } : {}),
-      ...(environment.includeInteractiveTools !== undefined
-        ? { includeInteractiveTools: environment.includeInteractiveTools }
-        : {}),
-      ...(environment.planState !== undefined ? { planState: environment.planState } : {}),
-      ...(environment.requestUserClarification
-        ? { requestUserClarification: environment.requestUserClarification }
-        : {}),
-    });
+    let result: HarnessResult;
+    try {
+      result = await runCyreneHarness({
+        systemPrompt: environment.systemPrompt ?? environment.promptLayers.stablePrefix,
+        promptLayers: environment.promptLayers,
+        messages: request.messages,
+        runId: `${request.step.callId}:${request.step.stepId}`,
+        ...(request.state ? { initialState: request.state } : {}),
+        tools: environment.tools,
+        vendorConfig: environment.vendorConfig,
+        ...(environment.config ? { config: environment.config } : {}),
+        signal: request.signal,
+        onEvent: request.emit,
+        onCheckpoint: (checkpoint) => {
+          messages = checkpoint.messages;
+          state = checkpoint.state;
+          sawCheckpoint = true;
+          environment.onCheckpoint?.(checkpoint);
+        },
+        ...(environment.toolContext ? { toolContext: environment.toolContext } : {}),
+        ...(environment.checkPermission ? { checkPermission: environment.checkPermission } : {}),
+        ...(environment.toolOutputStore ? { toolOutputStore: environment.toolOutputStore } : {}),
+        ...(environment.executionLedger ? { executionLedger: environment.executionLedger } : {}),
+        ...(environment.taskExecutor ? { taskExecutor: environment.taskExecutor } : {}),
+        ...(environment.includeInteractiveTools !== undefined
+          ? { includeInteractiveTools: environment.includeInteractiveTools }
+          : {}),
+        ...(environment.planState !== undefined ? { planState: environment.planState } : {}),
+        ...(environment.requestUserClarification
+          ? { requestUserClarification: environment.requestUserClarification }
+          : {}),
+      });
+    } catch (error) {
+      // Harness 异常穿透终态结算时兜底清理 toolContext.runId 名下的图片引用。
+      const refs = environment.toolContext?.contextRefs;
+      const contextRunId = environment.toolContext?.runId;
+      if (refs && contextRunId) refs.clearRun(contextRunId);
+      throw error;
+    }
 
     return {
       result,

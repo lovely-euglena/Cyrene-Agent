@@ -486,14 +486,21 @@ export function toolResultMessage(
     extractedText = extracted.text;
   }
   if (modelObservation.truncated === true) {
+    const stripMarkers = (value: string) => value
+      .replace(DIRECT_IMAGE_REF_PATTERN, "")
+      .replace(PARTIAL_DIRECT_IMAGE_MARKER_PATTERN, "");
     const preview = typeof modelObservation.preview === "string" ? modelObservation.preview : modelObservation.message;
     let previewText = typeof preview === "string" ? preview : String(preview ?? "");
     if (previewText.includes("[图片直发:")) {
-      previewText = previewText
-        .replace(DIRECT_IMAGE_REF_PATTERN, "")
-        .replace(PARTIAL_DIRECT_IMAGE_MARKER_PATTERN, "");
+      previewText = stripMarkers(previewText);
     }
     modelObservation.output = previewText;
+    if (typeof modelObservation.preview === "string") {
+      modelObservation.preview = stripMarkers(modelObservation.preview);
+    }
+    if (typeof modelObservation.message === "string") {
+      modelObservation.message = stripMarkers(modelObservation.message);
+    }
   } else if (extractedText !== undefined) {
     modelObservation.output = extractedText;
   }

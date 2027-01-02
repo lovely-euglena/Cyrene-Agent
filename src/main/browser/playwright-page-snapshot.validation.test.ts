@@ -336,6 +336,34 @@ describe("validatePlaywrightSnapshotTarget 命中校验", () => {
     }
   });
 
+  it.each([
+    ["缺省 type", undefined, true],
+    ["text", "text", true],
+    ["search", "search", true],
+    ["file", "file", false],
+    ["checkbox", "checkbox", false],
+    ["radio", "radio", false],
+    ["button", "button", false],
+    ["submit", "submit", false],
+    ["image", "image", false],
+  ])("input type=%s 的 hitEditable 判定（审查 !149 P2-2）", async (_name, type, expected) => {
+    const input = document.createElement("input");
+    if (type !== undefined) input.setAttribute("type", type);
+    input.style.display = "block";
+    document.body.appendChild(input);
+    setRect(input, { left: 10, top: 10, width: 100, height: 30 });
+    setClientBox(input, 100, 30);
+    installRefs(input, 'textbox "Field"');
+    hits = () => input;
+
+    const result = await validatePlaywrightSnapshotTarget(fakeContents(), {
+      observationId: "obs-1", ref: "ref-1", description: 'textbox "Field"',
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.hitEditable).toBe(expected);
+  });
+
   it("小元素退化为单点中心，中心命中即通过", async () => {
     const node = targetDiv({ left: 100, top: 100, width: 4, height: 4 });
     const seen: Array<[number, number]> = [];

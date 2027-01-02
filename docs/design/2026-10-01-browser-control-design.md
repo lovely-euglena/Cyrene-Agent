@@ -18,7 +18,7 @@ Cyrene 能在同一次任务中打开右侧浏览器、进入指定网站、读�
 | [Playwright 页面快照](../../src/main/browser/playwright-page-snapshot.ts) 的原始语义树、`observationId`、`ref` 映射 | 延续现有元素识别和用户手选元素的编号，不另造 HTML 清理器 | 操作前重新确认节点、可见性、命中位置和编号有效性 |
 | 已安装的 `@playwright/mcp` | 保留作能力参考，不作为右侧浏览器控制入口 | 单独接 MCP 不会自动绑定当前 Electron 标签；仍需连接与标签映射，还增加一层工具传输 |
 | Electron 的 `webContents` 输入及 `capturePage` 接口 | 对既有网页视图输入和截图；截图直接取网页视口 | 输入事件在当前窗口、焦点与复杂网页上的行为需先做针对性验证；图片还要送进模型视觉链路 |
-| [图片路由](../../src/main/orchestrator/image-router.ts) 和 [视觉转述器](../../src/main/orchestrator/vision-captioner.ts) | 统一走 `resolveToolImageDelivery`：多模态主模型经 contextRef 侧信道随 tool 结果直发图片块（OpenAI 兼容 / Anthropic 原生）；纯文本主模型、responses 协议或独立视觉模型配置走 `vision-captioner` 转述；直发 400 自动剥图转述重试一次 | 真网/真机验证（Anthropic 兼容端点 `tool_result` 图片、OpenAI 兼容层对 tool 后 user 消息的容忍度）待补 |
+| [图片路由](../../src/main/orchestrator/image-router.ts) 和 [视觉转述器](../../src/main/orchestrator/vision-captioner.ts) | 统一走 `resolveToolImageDelivery`：多模态主模型经 contextRef 侧信道随 tool 结果直发图片块（OpenAI 兼容默认直发；Anthropic 原生已配独立视觉模型时优先转述，未配则直发）；纯文本主模型、responses 协议、bmp/svg 等非直发格式在配置独立视觉模型时走 `vision-captioner` 转述，未配置返回可操作拒绝；OpenAI 兼容直发 400 自动剥图转述重试一次 | 真网/真机验证（Anthropic 兼容端点 `tool_result` 图片、OpenAI 兼容层对 tool 后 user 消息的容忍度）待补 |
 | [工具注册与权限](../../src/main/orchestrator/tools/registry/tool-registry.ts) | 沿用现有工具定义、Work／Code 模式、`input-control` 权限与工具执行记录 | 一次运行内工具清单目前固定，真正的按控制状态暴露需要改 Harness |
 
 Playwright 官方的 `connectOverCDP` 可以接入现有 Chromium，但其官方文档说明该连接的能力低于 Playwright 原生连接，且非 Playwright 启动的浏览器可能有兼容差异。首版优先复用当前快照与 Electron 的输入接口，只写将 `ref` 映射到既有网页视图的适配代码。当前快照依赖 Playwright 包内的非公开注入脚本，后续升级依赖必须验证兼容性。Electron 的 `sendInputEvent` 要求宿主窗口有焦点；首版遇到失焦应明确暂停操作，不主动抢用户焦点。若输入验证发现不可接受的兼容问题，再单独评估 CDP 输入，不同时维护两套选择器与浏览器实例。
@@ -74,7 +74,7 @@ Playwright 官方的 `connectOverCDP` 可以接入现有 Chromium，但其官方
 [ToolDefinition.execute](../../src/main/orchestrator/tools/registry/tool-registry.ts) 的普通返回值仍是字符串；图片直发通过 contextRef 侧信道实现。当前实现（PR #149 / IKLRQH）：
 
 - 主模型支持图像：`browser_screenshot` 经 `resolveToolImageDelivery` 判定为 direct 时，把 PNG data URL 写入 `contextRefRegistry`，工具返回文本携带 `[图片直发:ctx_xxx]` 标记；harness 在 tool round 解析为 `text + image_url` 内容块，再交由各协议适配层传递真正的图片内容。图片字节不进入普通文本日志或工具结果截断器。
-- 回退转述：纯文本主模型、responses 协议、非直发格式或已配置独立视觉模型时走 `vision-captioner` 转述；直发被服务端 400 拒绝时 harness 剥图并用独立视觉模型转述重试一次。没有可用视觉模型时返回可操作错误。用户界面可展示原始截图，模型看到原图还是转述，工具结果须明确标识。
+- 回退转述：纯文本主模型、responses 协议、bmp/svg 等非直发格式在配置独立视觉模型时走 `vision-captioner` 转述，未配置则返回可操作拒绝；多模态 + Anthropic 已配置独立视觉模型时优先转述，未配置则原生直发；多模态 + OpenAI 兼容默认直发（不受独立视觉模型配置影响），直发被服务端 400 拒绝时 harness 剥图并用独立视觉模型转述重试一次。没有可用视觉模型时返回可操作错误。用户界面可展示原始截图，模型看到原图还是转述，工具结果须明确标识。
 
 即使配置表标记某模型支持视觉，也要以实际使用的协议和端到端图片工具结果验证为准。用户界面可以展示原始截图；模型看到原图还是转述，工具结果须明确标识。首版不提供后台隐藏截图。
 

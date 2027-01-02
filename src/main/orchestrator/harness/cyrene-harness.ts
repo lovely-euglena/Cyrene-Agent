@@ -657,8 +657,14 @@ async function maybeToolImageCaptionRetry(
   run.toolImageCaptionFallbackUsed = true;
   run.toolImageCaptionReplacements = degraded.replacements;
   // 降级后让本 run 后续工具直接走独立 VLM，避免下一轮又签发直发图片再撞 400。
+  // 原地更新同一对象：prepareToolRuntime 已把该引用交给 taskExecutor.parent，
+  // 降级后新派生的子任务才能看到 multimodal=false，而不是继续持有旧直发设置。
   if (run.input.toolContext) {
-    run.input.toolContext.imageRouteSettings = { ...settings, multimodal: false };
+    if (run.input.toolContext.imageRouteSettings) {
+      Object.assign(run.input.toolContext.imageRouteSettings, { multimodal: false });
+    } else {
+      run.input.toolContext.imageRouteSettings = { ...settings, multimodal: false };
+    }
   }
   console.warn(`${LOG_PREFIX} 工具图片直发被服务端拒绝（400），已剥图转独立视觉模型转述后重试一次`);
   try {
@@ -773,10 +779,17 @@ function settleRun(run: HarnessRun): void {
   run.clock.stopActive();
   emitContextUsage(run, "terminal");
   checkpoint(run);
-  const runId = run.input.runId ?? run.input.toolContext?.runId;
+  // 主 run 与子代理可能同时持有 HarnessInput.runId（例如编排 step 的 callId:stepId）
+  // 和 toolContext.runId（任务 session.childRunId）：签发的引用按 toolContext.runId 登记，
+  // 两个 id 都要清理，避免编排路径的引用只能等 TTL 过期。
   const refs = run.input.toolContext?.contextRefs ?? contextRefRegistry;
-  if (runId) refs.clearRun(runId);
-  else if (run.input.toolContext?.conversationId) refs.clear(run.input.toolContext.conversationId);
+  const runIds = new Set<string>();
+  if (run.input.runId) runIds.add(run.input.runId);
+  if (run.input.toolContext?.runId) runIds.add(run.input.toolContext.runId);
+  for (const runId of runIds) refs.clearRun(runId);
+  if (runIds.size === 0 && run.input.toolContext?.conversationId) {
+    refs.clear(run.input.toolContext.conversationId);
+  }
 }
 
 /** 用户取消的统一出口：settleRun 后返回空 finalAnswer 的 cancelled 结果。 */

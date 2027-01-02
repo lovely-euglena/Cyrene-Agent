@@ -444,6 +444,8 @@ export function createTaskExecutor(input: {
       throw error;
     } finally {
       if (taskTraceFlushTimer !== undefined) clearTimeout(taskTraceFlushTimer);
+      // 异常穿透 settleRun 时兜底清理子任务 run 签发的图片引用。
+      contextRefRegistry.clearRun(session.childRunId);
       lease.release();
     }
   };

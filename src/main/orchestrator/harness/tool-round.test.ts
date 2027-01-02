@@ -91,6 +91,7 @@ describe("toolResultMessage 图片直发标记升级", () => {
       outcome: "success",
       truncated: true,
       preview,
+      message: `完整消息 [图片直发:${ref}]`,
       output: fullOutput,
     } as never, conversationId);
 
@@ -98,8 +99,10 @@ describe("toolResultMessage 图片直发标记升级", () => {
     const blocks = message.content as Array<{ type: string; text?: string; image_url?: { url: string } }>;
     expect(blocks.map((block) => block.type)).toEqual(["text", "image_url"]);
     expect(blocks[1]!.image_url?.url).toBe(PNG);
-    const observation = JSON.parse(blocks[0]!.text!) as { output: string };
+    const observation = JSON.parse(blocks[0]!.text!) as { output: string; preview?: string; message?: string };
     expect(observation.output).not.toContain("[图片直发:");
     expect(observation.output).not.toContain("ctx_");
+    expect(blocks[0]!.text).not.toContain("[图片直发:");
+    expect(blocks[0]!.text).not.toContain("ctx_");
   });
 });

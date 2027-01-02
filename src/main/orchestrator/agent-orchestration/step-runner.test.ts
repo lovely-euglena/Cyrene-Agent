@@ -107,6 +107,31 @@ describe("createHarnessStepRunner", () => {
     expect(out.state).toEqual(makeResult().finalState);
   });
 
+  it("Harness 异常穿透时清理 toolContext.runId 名下的图片引用（审查 !149 P2-3）", async () => {
+    (runCyreneHarness as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("boom"));
+    const clearRun = vi.fn();
+    const runStep = createHarnessStepRunner(() => ({
+      vendorConfig: VENDOR,
+      tools: [] as never,
+      promptLayers: { stablePrefix: "PERSONA" },
+      toolContext: {
+        userQuery: "q",
+        conversationId: "c1",
+        runId: "child-run-1",
+        contextRefs: { clearRun } as never,
+      },
+    }));
+
+    await expect(runStep({
+      step: makeStep(),
+      signal: new AbortController().signal,
+      messages: [{ role: "user", content: "hi" }],
+      emit: vi.fn(),
+    })).rejects.toThrow("boom");
+
+    expect(clearRun).toHaveBeenCalledWith("child-run-1");
+  });
+
   it("解析上下文带本 step 信号；环境 onCheckpoint 旁路逐检查点透传", async () => {
     const contexts: HarnessStepEnvironmentContext[] = [];
     const seenCheckpoints: unknown[] = [];

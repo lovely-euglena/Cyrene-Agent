@@ -542,11 +542,19 @@ export async function validatePlaywrightSnapshotTarget(
       return false;
     };
     const isEditable = (el) => {
+      const nonTextInputTypes = new Set([
+        "file", "checkbox", "radio", "button", "submit", "reset", "image", "hidden", "range", "color",
+      ]);
       let cur = el;
       let guard = 0;
       while (cur && guard < 1024) {
         const tag = cur.tagName ? String(cur.tagName).toLowerCase() : "";
-        if (tag === "input" || tag === "textarea") return true;
+        if (tag === "input") {
+          const type = String(typeof cur.getAttribute === "function" ? cur.getAttribute("type") || "text" : "text")
+            .trim().toLowerCase();
+          if (!nonTextInputTypes.has(type)) return true;
+        }
+        if (tag === "textarea") return true;
         if (typeof cur.getAttribute === "function") {
           const ce = cur.getAttribute("contenteditable");
           if (ce !== null && String(ce).trim().toLowerCase() !== "false") return true;

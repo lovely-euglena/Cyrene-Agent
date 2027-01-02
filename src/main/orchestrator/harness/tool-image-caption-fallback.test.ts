@@ -156,6 +156,7 @@ describe("400 降级链（harness 级）", () => {
     callLLMMock.mockRejectedValueOnce(http400()).mockResolvedValueOnce(assistantResponse("recovered"));
     captionImageMock.mockResolvedValue("图里是猫");
     const input = harnessInput();
+    const sharedRouteSettings = input.toolContext!.imageRouteSettings!;
 
     const result = await runCyreneHarness(input);
 
@@ -168,8 +169,30 @@ describe("400 降级链（harness 级）", () => {
     expect(retryMessages[1]!.content).toContain("图里是猫");
     // run.messages/原输入没有被原地改写
     expect(Array.isArray(input.messages[1]!.content)).toBe(true);
-    // 后续工具直接走 caption，避免再次直发撞 400
+    // 后续工具直接走 caption，避免再次直发撞 400；原地更新使子任务共享的旧引用也生效（审查 !149 P2-4）
     expect(input.toolContext?.imageRouteSettings?.multimodal).toBe(false);
+    expect(input.toolContext?.imageRouteSettings).toBe(sharedRouteSettings);
+    expect(sharedRouteSettings.multimodal).toBe(false);
+  });
+
+  it("终态结算同时清理 HarnessInput.runId 与 toolContext.runId（审查 !149 P2-3）", async () => {
+    callLLMMock.mockResolvedValueOnce(assistantResponse("done"));
+    const clearRun = vi.fn();
+    const input = harnessInput({
+      runId: "step:1",
+      toolContext: {
+        userQuery: "看看图",
+        conversationId: "c1",
+        runId: "child-run-1",
+        contextRefs: { clearRun } as never,
+      },
+    });
+
+    const result = await runCyreneHarness(input);
+
+    expect(result.finalAnswer).toBe("done");
+    expect(clearRun).toHaveBeenCalledWith("step:1");
+    expect(clearRun).toHaveBeenCalledWith("child-run-1");
   });
 
   it("llm-host 形态 400（仅 status 透传、无厂商分类）同样触发剥图转述重试", async () => {
