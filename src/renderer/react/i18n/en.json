@@ -130,6 +130,7 @@
     "errorPendingAdjustNoRun": "No active run to insert into; the message stays in the queue",
     "errorPendingAdjustAttachments": "Messages with attachments can't be inserted into the current run yet; kept in the queue",
     "openProjectFolderFailed": "Couldn't open project folder: {{error}}",
+    "pendingModelApplyFailed": "Couldn't apply the selected model to the new chat; fell back to the profile default: {{error}}",
     "unknownError": "Unknown error",
     "lastRunInterrupted": "The last run was interrupted"
   },

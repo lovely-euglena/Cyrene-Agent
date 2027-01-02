@@ -10,7 +10,6 @@ import {
   saveModelProfile,
   saveModelSettings,
   loadVisionConfig,
-  resolveModelSettingsProfile,
   resolveSessionModelSettings,
 } from "../settings/model-settings";
 import { resolveSessionProfileBinding } from "../../shared/session-model";
@@ -88,7 +87,7 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
     return BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false;
   });
 
-  ipc.handle(IPC.CHAT_GET_REASONING_STATE, (_event, payload?: { sessionId?: unknown; modelProfileId?: unknown }) => {
+  ipc.handle(IPC.CHAT_GET_REASONING_STATE, (_event, payload?: { sessionId?: unknown; modelProfileId?: unknown; model?: unknown }) => {
     const baseSettings = loadModelSettings();
     const sessionId = typeof payload?.sessionId === "string" ? payload.sessionId : undefined;
     // 会话存在（v1/v2 都读）：统一走会话级解析（binding + effective model，Invariant C），
@@ -116,10 +115,22 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
       };
     }
     // 欢迎页（无会话）：渲染端待定档案 > 默认档案（现状保留）。
+    // 显式传了 modelProfileId 但档案已失效时，不接受其 model（避免旧档案模型串入回退档案，
+    // Invariant B/C）；未传 modelProfileId 时默认档案即当前选择，可按其清单解析暂存 model。
     const profiles = listSavedModelProfiles(baseSettings);
     const requestedId = typeof payload?.modelProfileId === "string" && payload.modelProfileId ? payload.modelProfileId : undefined;
-    const profile = profiles.find((item) => item.id === requestedId) ?? getDefaultModelProfile(baseSettings);
-    const settings = profile ? resolveModelSettingsProfile(baseSettings, profile.id) : baseSettings;
+    const requestedModel = typeof payload?.model === "string" && payload.model ? payload.model : undefined;
+    const requestedProfile = requestedId ? profiles.find((item) => item.id === requestedId) : undefined;
+    const bindingProfileId = requestedId
+      ? requestedProfile?.id
+      : getDefaultModelProfile(baseSettings)?.id;
+    const binding = resolveSessionProfileBinding(baseSettings, {
+      modelProfileId: bindingProfileId,
+      model: requestedModel,
+    });
+    const settings = binding.profile
+      ? resolveSessionModelSettings(baseSettings, { modelProfileId: bindingProfileId, model: requestedModel })
+      : baseSettings;
     const cap = getCapabilityOrOpenAI(settings.provider);
     return {
       providerKey: settings.provider,
@@ -133,7 +144,7 @@ export function registerChatUiIpc(deps: ChatUiIpcDependencies): void {
         explicitTransport: settings.explicitTransport,
         provider: settings.provider,
       }),
-      modelProfileId: profile?.id ?? null,
+      modelProfileId: binding.resolvedProfileId ?? null,
     };
   });
 

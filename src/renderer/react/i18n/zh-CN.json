@@ -130,6 +130,7 @@
     "errorPendingAdjustNoRun": "当前没有可插入的任务运行，消息仍保留在队列中",
     "errorPendingAdjustAttachments": "带附件的消息暂不能插入当前运行，已保留在队列中",
     "openProjectFolderFailed": "无法打开项目文件夹：{{error}}",
+    "pendingModelApplyFailed": "暂存模型未能应用到新会话，已回退为档案默认模型：{{error}}",
     "unknownError": "未知错误",
     "lastRunInterrupted": "上次运行已中断"
   },
