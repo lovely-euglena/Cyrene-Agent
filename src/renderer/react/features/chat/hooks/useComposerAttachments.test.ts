@@ -27,6 +27,7 @@ const patchMessageAttachments = vi.fn();
 
 const chatMock = {
   ingestDroppedFiles: vi.fn(),
+  pasteClipboardFiles: vi.fn(),
   saveScreenshotTemp: vi.fn(),
   startScreenshot: vi.fn(),
   onScreenshotInsert: vi.fn((cb: typeof insertCallback) => {
@@ -67,6 +68,7 @@ beforeEach(() => {
   activeScope = "other";
   patchMessageAttachments.mockClear();
   chatMock.ingestDroppedFiles.mockReset();
+  chatMock.pasteClipboardFiles.mockReset();
   chatMock.saveScreenshotTemp.mockReset();
   chatMock.startScreenshot.mockReset();
   chatMock.onScreenshotInsert.mockClear();
@@ -140,6 +142,45 @@ describe("useComposerAttachments", () => {
       mime: "image/png",
       previewUrl: "blob:1",
     });
+    expect(latest.attachmentBusy).toBe(false);
+  });
+
+  it("handlePastedFiles 成功时追加主进程识别出的附件", async () => {
+    chatMock.pasteClipboardFiles.mockResolvedValue([
+      { kind: "document", name: "report.pdf", filePath: "C:/tmp/report.pdf", status: "pending" },
+    ]);
+    await act(async () => {
+      await latest.handlePastedFiles();
+    });
+    expect(latest.attachments).toHaveLength(1);
+    expect(latest.attachments[0]).toMatchObject({ kind: "document", name: "report.pdf" });
+    expect(feedbackSpies.notice).not.toHaveBeenCalled();
+    expect(latest.attachmentBusy).toBe(false);
+  });
+
+  it("handlePastedFiles 空结果给出提示且不追加附件", async () => {
+    chatMock.pasteClipboardFiles.mockResolvedValue([]);
+    await act(async () => {
+      await latest.handlePastedFiles();
+    });
+    expect(latest.attachments).toHaveLength(0);
+    expect(feedbackSpies.notice).toHaveBeenCalledWith(expect.objectContaining({
+      tone: "info",
+      message: t("chatPage.pasteNoFiles"),
+    }));
+    expect(latest.attachmentBusy).toBe(false);
+  });
+
+  it("handlePastedFiles 异常走错误提示且不追加附件", async () => {
+    chatMock.pasteClipboardFiles.mockRejectedValue(new Error("clipboard failed"));
+    await act(async () => {
+      await latest.handlePastedFiles();
+    });
+    expect(latest.attachments).toHaveLength(0);
+    expect(feedbackSpies.notice).toHaveBeenCalledWith(expect.objectContaining({
+      tone: "error",
+      message: expect.stringContaining("clipboard failed"),
+    }));
     expect(latest.attachmentBusy).toBe(false);
   });
 

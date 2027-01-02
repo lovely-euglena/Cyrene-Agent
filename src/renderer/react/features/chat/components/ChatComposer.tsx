@@ -57,7 +57,7 @@ interface ChatComposerProps {
   onScreenshot: () => void;
   /** 粘贴图片（Ctrl+V 剪贴板含图片且无文本时触发）；由父级落临时文件并追加附件。 */
   onPasteImage?: (file: File) => void;
-  /** 粘贴文件管理器复制的本地文件；路径由主进程从系统剪贴板读取。 */
+  /** 粘贴文件管理器复制的本地文件（text/uri-list 中的 file:// URI）；路径由主进程读取。 */
   onPasteFiles?: () => void;
   onChooseSticker: (id: string) => void;
   activeModelProfileId?: string;
@@ -387,9 +387,9 @@ export function ChatComposer({
     return false;
   };
 
-  // Ctrl+V 粘贴图片：仅当剪贴板无 text/plain 且含白名单图片时才拦截默认粘贴行为——
-  // 浏览器剪贴板常同时带 text/plain + image/png（复制网页富文本），
-  // 粗暴拦截会把用户想粘的文字吃掉。大小/临时文件由父级 handlePastedImage 负责。
+  // Ctrl+V 粘贴文件/图片：文件管理器复制使用 text/uri-list（仅 file:// 交给主进程）；
+  // 图片/非图片文件统一从 itemFiles（含 data.files 兜底）选择。浏览器剪贴板常同时带
+  // text/plain + image/png（复制网页富文本），有纯文本时优先保留默认文字粘贴。
   const handlePaste = (event: ClipboardEvent<HTMLElement>) => {
     const data = event.clipboardData;
     if (!data) return;
@@ -398,25 +398,20 @@ export function ChatComposer({
     const uriList = types.includes("text/uri-list") ? data.getData("text/uri-list") : "";
     const hasFileUri = uriList.split(/\r?\n/).some((line) => line.trim().toLowerCase().startsWith("file://"));
     const clipboardFiles = Array.from(data.files);
-    const hasImageFileItem = Array.from(data.items).some((item) => item.kind === "file" && item.type.startsWith("image/"));
-
-    // 文件管理器复制的本地文件使用系统 URI 列表；路径由主进程安全读取。
-    if (onPasteFiles && (
-      hasFileUri
-      || (types.includes("text/uri-list") && !hasPlainText && !hasImageFileItem)
-      || (types.includes("Files") && clipboardFiles.length === 0 && !hasImageFileItem)
-    )) {
-      event.preventDefault();
-      onPasteFiles();
-      return;
-    }
-
     const itemFiles = clipboardFiles.length > 0
       ? clipboardFiles
       : Array.from(data.items)
         .filter((item) => item.kind === "file")
         .map((item) => item.getAsFile())
         .filter((file): file is File => file !== null);
+
+    // 只有 URI 列表确实包含 file:// 时才交给主进程读取，避免把 http(s) 链接粘贴当作文件拦截。
+    if (onPasteFiles && hasFileUri) {
+      event.preventDefault();
+      onPasteFiles();
+      return;
+    }
+
     const nonImageFiles = itemFiles.filter((file) =>
       !file.type.startsWith("image/") && !/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name));
     if (nonImageFiles.length > 0) {
@@ -426,13 +421,16 @@ export function ChatComposer({
     }
 
     if (!onPasteImage || hasPlainText) return;
-    const imageItem = Array.from(data.items).find((item) =>
-      item.kind === "file" && PASTE_IMAGE_MIME_WHITELIST.has(item.type));
-    if (!imageItem) return;
-    const file = imageItem.getAsFile();
-    if (!file) return;
+    const imageFile = itemFiles.find((file) => PASTE_IMAGE_MIME_WHITELIST.has(file.type));
+    if (!imageFile) {
+      if (itemFiles.length > 0) {
+        event.preventDefault();
+        onChooseFiles(itemFiles);
+      }
+      return;
+    }
     event.preventDefault();
-    onPasteImage(file);
+    onPasteImage(imageFile);
   };
 
   return (

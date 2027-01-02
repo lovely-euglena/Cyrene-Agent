@@ -1,9 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IPC } from "../../shared/ipc-channels";
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => unknown>(),
   sessions: new Map<string, { id: string; modelProfileId?: string; model?: string }>(),
+  clipboard: {
+    availableFormats: vi.fn((): string[] => []),
+    read: vi.fn((_format: string): string => ""),
+  },
   settings: {
     provider: "MiniMax（稀宇科技）",
     model: "MiniMax-M3",
@@ -32,6 +40,7 @@ vi.mock("electron", () => ({
     fromWebContents: vi.fn(),
     getAllWindows: () => [],
   },
+  clipboard: mocks.clipboard,
   ipcMain: {
     handle: vi.fn((channel: string, handler: (...args: any[]) => unknown) => {
       mocks.handlers.set(channel, handler);
@@ -312,5 +321,77 @@ describe("CHAT_INGEST_FILES 形态兼容（!136 复审 P0）", () => {
     const result = await handler({} as never, [{ path: "/tmp/paste-noext", mime: "image/png" }]);
     expect(result).toHaveLength(1);
     expect((result[0] as { kind: string }).kind).toBe("image");
+  });
+});
+
+describe("CHAT_PASTE_FILES（!136 审查 P1-2/P1-7）", () => {
+  const tempDirs: string[] = [];
+
+  beforeEach(() => {
+    vi.resetModules();
+    mocks.handlers.clear();
+    mocks.clipboard.availableFormats.mockReset().mockReturnValue([]);
+    mocks.clipboard.read.mockReset().mockReturnValue("");
+  });
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function registerWithChatWindow() {
+    const windowState = await import("../windows/window-state");
+    const webContents = { id: 7 };
+    const chatWindow = { webContents, isDestroyed: () => false };
+    windowState.setReactChatWindow(chatWindow as never);
+    const { registerChatUiIpc } = await import("./chat-ui-ipc");
+    registerChatUiIpc({
+      live2dWindowLifecycle: { getDiagnostics: () => ({}) },
+      windowManager: null,
+    });
+    const handler = mocks.handlers.get(IPC.CHAT_PASTE_FILES);
+    if (!handler) throw new Error("CHAT_PASTE_FILES handler was not registered");
+    return { handler, chatWindow };
+  }
+
+  it("仅聊天窗口 sender 可调用；其他窗口返回空且不读取剪贴板", async () => {
+    const { handler, chatWindow } = await registerWithChatWindow();
+    await expect(handler({ sender: {} } as never)).resolves.toEqual([]);
+    expect(mocks.clipboard.availableFormats).not.toHaveBeenCalled();
+    expect(mocks.clipboard.read).not.toHaveBeenCalled();
+
+    await expect(handler({ sender: chatWindow.webContents } as never)).resolves.toEqual([]);
+    expect(mocks.clipboard.availableFormats).toHaveBeenCalledTimes(1);
+    expect(mocks.clipboard.read).not.toHaveBeenCalled();
+  });
+
+  it("读取 file:// URI 文件并去重，忽略非 file URI、目录与缺失文件", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cyrene-paste-files-"));
+    tempDirs.push(dir);
+    const textPath = path.join(dir, "a.txt");
+    const imagePath = path.join(dir, "pic.png");
+    const subdir = path.join(dir, "sub");
+    fs.writeFileSync(textPath, "hello");
+    fs.writeFileSync(imagePath, "png");
+    fs.mkdirSync(subdir);
+    const uriList = [
+      "# comment",
+      pathToFileURL(textPath).toString(),
+      pathToFileURL(textPath).toString(),
+      pathToFileURL(imagePath).toString(),
+      pathToFileURL(subdir).toString(),
+      "https://example.com/a.txt",
+      pathToFileURL(path.join(dir, "missing.txt")).toString(),
+    ].join("\r\n");
+    mocks.clipboard.availableFormats.mockReturnValue(["text/plain", "text/uri-list"]);
+    mocks.clipboard.read.mockImplementation((format) => format === "text/uri-list" ? uriList : "");
+
+    const { handler, chatWindow } = await registerWithChatWindow();
+    const result = await handler({ sender: chatWindow.webContents } as never) as Array<{ name: string; kind: string }>;
+
+    expect(result.map((item) => ({ name: item.name, kind: item.kind }))).toEqual([
+      { name: "a.txt", kind: "document" },
+      { name: "pic.png", kind: "image" },
+    ]);
+    expect(mocks.clipboard.read).toHaveBeenCalledWith("text/uri-list");
   });
 });

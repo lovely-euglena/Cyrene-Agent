@@ -35,6 +35,10 @@ const handlers = {
   onRemoveQueuedMessage: vi.fn(),
   onEditQueuedMessage: vi.fn().mockResolvedValue(true),
   onAdjustQueuedMessage: vi.fn().mockResolvedValue(true),
+  onChooseFiles: vi.fn(),
+  onPasteImage: vi.fn(),
+  onPasteFiles: vi.fn(),
+  onAncestorKeyDown: vi.fn(),
 };
 
 interface MountOptions {
@@ -51,29 +55,39 @@ async function mountComposer(options: MountOptions = {}) {
   handlers.onRemoveQueuedMessage.mockClear();
   handlers.onEditQueuedMessage.mockClear();
   handlers.onAdjustQueuedMessage.mockClear();
+  handlers.onChooseFiles.mockClear();
+  handlers.onPasteImage.mockClear();
+  handlers.onPasteFiles.mockClear();
+  handlers.onAncestorKeyDown.mockClear();
 
   function Harness() {
     const [value, setValue] = useState("");
-    return createElement(ChatComposer, {
-      value,
-      mode: "chat",
-      docked: true,
-      attachments: options.attachments ?? [],
-      modelBusy: options.modelBusy ?? false,
-      pendingQueue: options.pendingQueue ?? [],
-      onChange: setValue,
-      onSubmit: handlers.onSubmit,
-      onCancel: handlers.onCancel,
-      onQueueMessage: handlers.onQueueMessage,
-      onRemoveQueuedMessage: handlers.onRemoveQueuedMessage,
-      onEditQueuedMessage: handlers.onEditQueuedMessage,
-      onAdjustQueuedMessage: handlers.onAdjustQueuedMessage,
-      onChooseWorkspace: vi.fn(),
-      onChooseFiles: vi.fn(),
-      onRemoveAttachment: vi.fn(),
-      onScreenshot: vi.fn(),
-      onChooseSticker: vi.fn(),
-    });
+    return createElement(
+      "div",
+      { onKeyDown: handlers.onAncestorKeyDown },
+      createElement(ChatComposer, {
+        value,
+        mode: "chat",
+        docked: true,
+        attachments: options.attachments ?? [],
+        modelBusy: options.modelBusy ?? false,
+        pendingQueue: options.pendingQueue ?? [],
+        onChange: setValue,
+        onSubmit: handlers.onSubmit,
+        onCancel: handlers.onCancel,
+        onQueueMessage: handlers.onQueueMessage,
+        onRemoveQueuedMessage: handlers.onRemoveQueuedMessage,
+        onEditQueuedMessage: handlers.onEditQueuedMessage,
+        onAdjustQueuedMessage: handlers.onAdjustQueuedMessage,
+        onChooseWorkspace: vi.fn(),
+        onChooseFiles: handlers.onChooseFiles,
+        onRemoveAttachment: vi.fn(),
+        onScreenshot: vi.fn(),
+        onPasteImage: handlers.onPasteImage,
+        onPasteFiles: handlers.onPasteFiles,
+        onChooseSticker: vi.fn(),
+      }),
+    );
   }
 
   host = document.createElement("div");
@@ -126,6 +140,29 @@ function pressSpace(): KeyboardEvent {
   });
   act(() => {
     node.dispatchEvent(event);
+  });
+  return event;
+}
+
+interface PasteClipboardData {
+  types: string[];
+  files?: File[];
+  items?: Array<{ kind: string; type: string; getAsFile: () => File | null }>;
+  getData?: (format: string) => string;
+}
+
+function dispatchPaste(data: PasteClipboardData): Event {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      types: data.types,
+      files: data.files ?? [],
+      items: data.items ?? [],
+      getData: data.getData ?? (() => ""),
+    },
+  });
+  act(() => {
+    textarea().dispatchEvent(event);
   });
   return event;
 }
@@ -240,10 +277,23 @@ describe("ChatComposer 忙闲路由（真实 Sender）", () => {
 });
 
 describe("ChatComposer 键盘边界（真实 Sender）", () => {
-  it("空格键放行给文本框，不触发外层菜单快捷键", async () => {
+  it("空格与 Enter 不冒泡到祖先快捷键监听（普通按键正常冒泡）", async () => {
     await mountComposer({ modelBusy: false });
-    const event = pressSpace();
-    expect(event.defaultPrevented).toBe(false);
+    const space = pressSpace();
+    expect(space.defaultPrevented).toBe(false);
+    expect(handlers.onAncestorKeyDown).not.toHaveBeenCalled();
+
+    input("你好");
+    const enter = pressEnter();
+    expect(enter.defaultPrevented).toBe(true);
+    expect(handlers.onSubmit).toHaveBeenCalledWith("你好");
+    expect(handlers.onAncestorKeyDown).not.toHaveBeenCalled();
+
+    const plain = new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true });
+    act(() => {
+      textarea().dispatchEvent(plain);
+    });
+    expect(handlers.onAncestorKeyDown).toHaveBeenCalledTimes(1);
   });
 
   it("Shift+Enter 不提交且放行默认换行行为", async () => {
@@ -286,6 +336,73 @@ describe("ChatComposer 键盘边界（真实 Sender）", () => {
     await mountComposer({ modelBusy: false });
     pressEnter();
     expect(handlers.onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChatComposer 粘贴分支（审查 !136 P1-2/P2-7）", () => {
+  it("file:// uri-list 交给 onPasteFiles 并阻止默认粘贴", async () => {
+    await mountComposer({ modelBusy: false });
+    const event = dispatchPaste({
+      types: ["text/uri-list"],
+      getData: (format) => format === "text/uri-list" ? "file:///C:/tmp/report.txt" : "",
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(handlers.onPasteFiles).toHaveBeenCalledTimes(1);
+    expect(handlers.onChooseFiles).not.toHaveBeenCalled();
+    expect(handlers.onPasteImage).not.toHaveBeenCalled();
+  });
+
+  it("非文件 http(s) uri-list 不拦截、不触发 onPasteFiles", async () => {
+    await mountComposer({ modelBusy: false });
+    const event = dispatchPaste({
+      types: ["text/uri-list"],
+      getData: (format) => format === "text/uri-list" ? "https://example.com/page" : "",
+    });
+    expect(event.defaultPrevented).toBe(false);
+    expect(handlers.onPasteFiles).not.toHaveBeenCalled();
+    expect(handlers.onChooseFiles).not.toHaveBeenCalled();
+    expect(handlers.onPasteImage).not.toHaveBeenCalled();
+  });
+
+  it("data.files 中的非图片文件走 onChooseFiles（Windows Files 路径）", async () => {
+    await mountComposer({ modelBusy: false });
+    const pdf = new File(["pdf"], "report.pdf", { type: "application/pdf" });
+    const event = dispatchPaste({ types: ["Files"], files: [pdf] });
+    expect(event.defaultPrevented).toBe(true);
+    expect(handlers.onChooseFiles).toHaveBeenCalledWith([pdf]);
+    expect(handlers.onPasteFiles).not.toHaveBeenCalled();
+    expect(handlers.onPasteImage).not.toHaveBeenCalled();
+  });
+
+  it("data.items 为空时图片从 data.files 兜底走 onPasteImage", async () => {
+    await mountComposer({ modelBusy: false });
+    const image = new File(["png"], "shot.png", { type: "image/png" });
+    const event = dispatchPaste({ types: ["Files"], files: [image], items: [] });
+    expect(event.defaultPrevented).toBe(true);
+    expect(handlers.onPasteImage).toHaveBeenCalledWith(image);
+    expect(handlers.onChooseFiles).not.toHaveBeenCalled();
+    expect(handlers.onPasteFiles).not.toHaveBeenCalled();
+  });
+
+  it("types 含 Files 但无任何文件时不拦截，回退默认粘贴", async () => {
+    await mountComposer({ modelBusy: false });
+    const event = dispatchPaste({ types: ["Files"], files: [], items: [] });
+    expect(event.defaultPrevented).toBe(false);
+    expect(handlers.onPasteFiles).not.toHaveBeenCalled();
+    expect(handlers.onChooseFiles).not.toHaveBeenCalled();
+    expect(handlers.onPasteImage).not.toHaveBeenCalled();
+  });
+
+  it("含 text/plain 的富文本粘贴不拦截图片", async () => {
+    await mountComposer({ modelBusy: false });
+    const image = new File(["png"], "rich.png", { type: "image/png" });
+    const event = dispatchPaste({
+      types: ["text/plain", "Files"],
+      files: [image],
+      getData: (format) => format === "text/plain" ? "复制文字" : "",
+    });
+    expect(event.defaultPrevented).toBe(false);
+    expect(handlers.onPasteImage).not.toHaveBeenCalled();
   });
 });
 
