@@ -265,6 +265,44 @@ describe("runChatLoop", () => {
     }
   });
 
+  it("普通聊天持续收到 usage/finish 元数据增量不刷新保活上限，仍按 idle×8 超时（审查 !136 P2-2）", async () => {
+    vi.useFakeTimers();
+    try {
+      const adapter = new FakeAdapter();
+      const streamChat: NonNullable<ChatLoopOptions["streamChat"]> = (input) => new Promise((_resolve, reject) => {
+        const onAbort = () => reject(new DOMException("aborted", "AbortError"));
+        input.signal!.addEventListener("abort", onAbort, { once: true });
+        const activity = setInterval(() => input.onStreamActivity?.(), 4_000);
+        const metadata = setInterval(() => {
+          input.onDelta?.({ type: "usage", inputTokens: 1, outputTokens: 0 });
+          input.onDelta?.({ type: "finish", reason: "stop" });
+        }, 5_000);
+        input.signal!.addEventListener("abort", () => {
+          clearInterval(activity);
+          clearInterval(metadata);
+        }, { once: true });
+      });
+      vi.spyOn(timeoutManager, "getTimeoutSettings").mockReturnValue({
+        ...DEFAULT_TIMEOUT_SETTINGS,
+        modelRequestTimeoutSec: 10,
+      });
+      const outcome = runChatLoop({
+        settings: { provider: "test", baseUrl: "https://test", model: "m", apiKey: "k", contextWindowTokens: 256000, modelRequestMaxRetries: 0 },
+        adapter, messages: [{ role: "user", content: "hi" }], soulSystemBaseContent: "system",
+        timeoutMs: 120_000, fallbackRevealIntervalMs: 0, streamChat,
+      }).then((response) => ({ response }), (error) => ({ error }));
+
+      await vi.advanceTimersByTimeAsync(95_000);
+      let settled = false;
+      void outcome.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+      expect(await outcome).toMatchObject({ error: { code: "E_MODEL_REQUEST_TIMEOUT" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the chat system prefix stable while appending runtime context as a wire-only suffix", async () => {
     const adapter = new FakeAdapter();
     await runChatLoop({

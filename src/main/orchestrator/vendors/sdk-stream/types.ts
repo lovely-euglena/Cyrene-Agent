@@ -8,6 +8,26 @@ export type UnifiedStreamDelta =
   | { type: "finish"; reason: string }
   | { type: "refusal"; reason?: string };
 
+/**
+ * 内容类协议增量：文本 / 推理 / 工具调用片段 / 拒答。
+ * usage / finish 属于收尾元数据（部分代理会在每个 SSE 块重复携带），只维持空闲计时，
+ * 不能刷新纯保活上限起点，否则会绕过 idle×8 限制（审查 !136 P2-2）。
+ */
+export function isContentProgressDelta(delta: UnifiedStreamDelta): boolean {
+  switch (delta.type) {
+    case "text_delta":
+    case "reasoning_delta":
+    case "tool_call_start":
+    case "tool_call_arguments_delta":
+    case "tool_call_end":
+    case "refusal":
+      return true;
+    case "usage":
+    case "finish":
+      return false;
+  }
+}
+
 export interface StreamAccumulatorSnapshot {
   text: string;
   thinking?: string;

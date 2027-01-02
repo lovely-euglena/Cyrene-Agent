@@ -183,7 +183,11 @@ export function useComposerAttachments(input: {
         feedback.notice({ tone: "info", message: t("chatPage.pasteNoFiles") });
       }
     } catch (error) {
-      feedback.notice({ tone: "error", message: t("chatPage.ingestFilesFailed", { error: error instanceof Error ? error.message : String(error) }) });
+      // 审查 !136 P2-3：IPC 调用自身失败同样属于「读取剪贴板失败」，与结构化失败共用文案。
+      feedback.notice({
+        tone: "error",
+        message: t("chatPage.pasteReadFailed", { error: error instanceof Error ? error.message : String(error) }),
+      });
     } finally {
       setAttachmentBusy(false);
     }

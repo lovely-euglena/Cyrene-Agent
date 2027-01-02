@@ -8,7 +8,7 @@ export interface ModelRetryAttemptInput {
   signal: AbortSignal;
   /** 收到任意非空响应字节（含保活注释/进度事件）时重置空闲超时。 */
   onStreamActivity: () => void;
-  /** 收到归一化协议增量（文本/推理/工具调用片段等）时刷新进度起点并重置空闲超时。 */
+  /** 收到内容类协议增量（文本/推理/工具调用片段等；不含 usage/finish 元数据）时刷新进度起点并重置空闲超时。 */
   onProtocolDelta: () => void;
   /** 用户可见文本或推理开始输出后禁止重发。 */
   onVisibleDelta: () => void;
@@ -88,12 +88,13 @@ export async function runModelRequestWithRetry<T>(
       const controller = new AbortController();
       let idleTimer: ReturnType<typeof setTimeout> | undefined;
       let idleTimedOut = false;
-      // 纯保活上限（审查 !136 P1-3/P1-1）：协议增量（文本/推理/工具调用片段等归一化
-      // delta）经 onProtocolDelta 刷新进度起点；仅收到响应字节（SSE 保活注释、ping、
-      // 原生进度事件）时走 onStreamActivity，不刷新起点。无协议增量时保活最多续
-      // idle×8——防供应商/代理只发 `: ping` 不出数据时空闲计时被无限重置（Harness
-      // 无整轮时钟，此前只能等用户取消）。上限触发后不再重置，让 idle 自然超时走
-      // 失败重试；长思考/长工具调用流（有协议增量）不受影响。
+      // 纯保活上限（审查 !136 P1-3/P1-1/P2-2）：内容类协议增量（文本/推理/工具调用
+      // 片段等归一化 delta）经 onProtocolDelta 刷新进度起点；仅收到响应字节（SSE 保活
+      // 注释、ping、原生进度事件）或 usage/finish 收尾元数据时走 onStreamActivity，
+      // 不刷新起点。无内容类协议增量时保活最多续 idle×8——防供应商/代理只发 `: ping`
+      // 或重复 usage/finish 不出数据时空闲计时被无限重置（Harness 无整轮时钟，此前
+      // 只能等用户取消）。上限触发后不再重置，让 idle 自然超时走失败重试；长思考/
+      // 长工具调用流（有内容类协议增量）不受影响。
       const keepaliveCeilingMs = options.idleTimeoutMs > 0 ? options.idleTimeoutMs * 8 : 0;
       let lastProgressAt = Date.now();
       let attemptSettled = false;

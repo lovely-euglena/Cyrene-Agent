@@ -19,7 +19,7 @@ import { streamChatWithSdk } from "./vendors/sdk-stream/runtime";
 import { classifyModelFailure } from "./vendors/model-error-classifier";
 import { runModelRequestWithRetry, type ModelRetryAttemptInput } from "./vendors/model-retry-runner";
 import { readRetryAfterMs } from "./vendors/model-retry-policy";
-import type { UnifiedStreamDelta } from "./vendors/sdk-stream/types";
+import { isContentProgressDelta, type UnifiedStreamDelta } from "./vendors/sdk-stream/types";
 import type { ApprovedStyleSampling } from "./vendors/style-sampling";
 import { getTimeoutSettings } from "../timeout-manager";
 import { resolveModelRequestTimeoutMs } from "./config/model-timeout";
@@ -273,9 +273,9 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<AgentLoopRe
       options.onEvent?.({ type: "text_message_content", messageId, delta });
     };
     const onDelta = (delta: UnifiedStreamDelta) => {
-      // 任意归一化增量（含 tool_call_start/arguments_delta/end）都算协议进度，
-      // 不仅依赖原始响应字节，避免长工具调用流被纯保活上限误判超时。
-      attempt.onProtocolDelta();
+      // 内容类协议增量（含 tool_call_start/arguments_delta/end）刷新保活上限起点，
+      // 避免长工具调用流被纯保活上限误判超时；usage/finish 等收尾元数据不刷新。
+      if (isContentProgressDelta(delta)) attempt.onProtocolDelta();
       if (delta.type === "reasoning_delta" && delta.delta) {
         emittedStreamContent = true;
         attempt.onVisibleDelta();

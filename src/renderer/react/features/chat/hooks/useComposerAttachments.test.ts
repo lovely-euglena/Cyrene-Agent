@@ -191,7 +191,7 @@ describe("useComposerAttachments", () => {
     expect(latest.attachmentBusy).toBe(false);
   });
 
-  it("handlePastedFiles 异常走错误提示且不追加附件", async () => {
+  it("handlePastedFiles 异常统一走 pasteReadFailed 错误提示且不追加附件（审查 P2-3）", async () => {
     chatMock.pasteClipboardFiles.mockRejectedValue(new Error("clipboard failed"));
     await act(async () => {
       await latest.handlePastedFiles();
@@ -199,7 +199,11 @@ describe("useComposerAttachments", () => {
     expect(latest.attachments).toHaveLength(0);
     expect(feedbackSpies.notice).toHaveBeenCalledWith(expect.objectContaining({
       tone: "error",
-      message: expect.stringContaining("clipboard failed"),
+      message: t("chatPage.pasteReadFailed", { error: "clipboard failed" }),
+    }));
+    expect(feedbackSpies.notice).not.toHaveBeenCalledWith(expect.objectContaining({
+      tone: "error",
+      message: t("chatPage.ingestFilesFailed", { error: "clipboard failed" }),
     }));
     expect(latest.attachmentBusy).toBe(false);
   });

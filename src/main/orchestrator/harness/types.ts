@@ -122,7 +122,7 @@ export interface HarnessConfig {
   maxRounds: number;
   /** 主模型调用的额外重试次数；旧调用回退到 5。 */
   modelRequestMaxRetries?: number;
-  /** 单次模型请求连续无响应数据超时（毫秒；协议增量/保活/进度数据都会重置，无协议增量时纯保活最多续 idle×8）；旧调用回退到 60 秒。 */
+  /** 单次模型请求连续无响应数据超时（毫秒；内容类协议增量/保活/进度数据都会重置，无内容类协议增量时纯保活最多续 idle×8；usage/finish 元数据不刷新上限起点）；旧调用回退到 60 秒。 */
   modelRequestIdleTimeoutMs?: number;
   /** 总超时（毫秒） */
   totalTimeoutMs: number;

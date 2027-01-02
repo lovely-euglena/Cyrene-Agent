@@ -5,6 +5,7 @@ import { ResponsesAdapter } from "../responses-adapter";
 import { runModelRequestWithRetry } from "../model-retry-runner";
 import type { ChatResponse, ChatVendorAdapter, ProviderCapability, VendorConfig } from "../types";
 import { streamChatWithSdk } from "./runtime";
+import { isContentProgressDelta } from "./types";
 
 function sse(type: string, data: unknown): string {
   return `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -80,7 +81,10 @@ const fixtures: StreamFixture[] = [
 ];
 
 /** 仅替换网络：保留真实 SDK、事件适配器和空闲计时器。 */
-function installNetwork(fixture: StreamFixture, options: { complete?: boolean; emptyActivity?: boolean } = {}) {
+function installNetwork(
+  fixture: StreamFixture,
+  options: { complete?: boolean; emptyActivity?: boolean; repeatActivityMs?: number } = {},
+) {
   const requests: Request[] = [];
   const encoder = new TextEncoder();
   vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -88,14 +92,17 @@ function installNetwork(fixture: StreamFixture, options: { complete?: boolean; e
     requests.push(request);
     let stopped = false;
     const timers: ReturnType<typeof setTimeout>[] = [];
+    const intervals: ReturnType<typeof setInterval>[] = [];
+    let abort: () => void = () => {};
+    const cleanup = () => {
+      stopped = true;
+      for (const timer of timers) clearTimeout(timer);
+      for (const interval of intervals) clearInterval(interval);
+      request.signal.removeEventListener("abort", abort);
+    };
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
-        const cleanup = () => {
-          stopped = true;
-          for (const timer of timers) clearTimeout(timer);
-          request.signal.removeEventListener("abort", abort);
-        };
-        const abort = () => {
+        abort = () => {
           if (stopped) return;
           cleanup();
           controller.error(new DOMException("aborted", "AbortError"));
@@ -108,6 +115,11 @@ function installNetwork(fixture: StreamFixture, options: { complete?: boolean; e
             if (!stopped) controller.enqueue(options.emptyActivity ? new Uint8Array() : encoder.encode(fixture.activity));
           }, at));
         }
+        if (options.repeatActivityMs !== undefined) {
+          intervals.push(setInterval(() => {
+            if (!stopped) controller.enqueue(encoder.encode(fixture.activity));
+          }, options.repeatActivityMs));
+        }
         if (options.complete !== false) {
           timers.push(setTimeout(() => {
             if (stopped) return;
@@ -117,7 +129,7 @@ function installNetwork(fixture: StreamFixture, options: { complete?: boolean; e
           }, 120));
         }
       },
-      cancel() { stopped = true; for (const timer of timers) clearTimeout(timer); },
+      cancel() { cleanup(); },
     });
     return new Response(body, { headers: { "content-type": "text/event-stream", "request-id": "test" } });
   });
@@ -135,7 +147,8 @@ function startRequest(fixture: StreamFixture, options: { signal?: AbortSignal; t
     config, timeoutMs: options.totalTimeoutMs ?? 0, signal: attempt.signal,
     onStreamActivity: attempt.onStreamActivity,
     onDelta(delta) {
-      attempt.onProtocolDelta();
+      // 与 chat-loop / harness-llm 同口径：仅内容类协议增量刷新保活上限起点。
+      if (isContentProgressDelta(delta)) attempt.onProtocolDelta();
       if ((delta.type === "text_delta" || delta.type === "reasoning_delta") && delta.delta) {
         visible += delta.delta;
         attempt.onVisibleDelta();
@@ -208,15 +221,20 @@ describe("收到响应数据即重置空闲计时", () => {
   });
 
   it("无可见输出的纯保活最多续 idle×8，超过后判空闲超时（审查 !136 P1-3）", async () => {
-    // idle=100ms → 纯保活上限 800ms；持续保活但不产出可见 delta：
-    // 800ms 内保活可续命，之后不再重置 → idle 超时触发失败
-    installNetwork(fixtures[1]!, { complete: false });
+    // idle=100ms → 纯保活上限 800ms；每 40ms 持续保活但不产出内容类协议增量：
+    // 上限内保活可续命，越过 800ms 后不再重置 → 最后一个 idle 周期结束时超时
+    installNetwork(fixtures[1]!, { complete: false, repeatActivityMs: 40 });
     const run = startRequest(fixtures[1]!);
-    await vi.advanceTimersByTimeAsync(500); // 上限内：保活续命，请求仍挂起
+    await vi.advanceTimersByTimeAsync(500);
     let settled = false;
     void run.outcome.then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(0);
     expect(settled).toBe(false);
-    await vi.advanceTimersByTimeAsync(600); // 越过 800ms 上限 + 一个 idle 周期
+    await vi.advanceTimersByTimeAsync(450); // 950ms：越过 800ms 上限 + 一个 idle 周期
+    let timedOut = false;
+    void run.outcome.then(() => { timedOut = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(timedOut).toBe(true);
     expect(await run.outcome).toMatchObject({ error: { code: "E_MODEL_REQUEST_TIMEOUT" } });
   });
 
@@ -230,5 +248,18 @@ describe("收到响应数据即重置空闲计时", () => {
     expect(await run.outcome).toMatchObject({ error: { name: "AbortError" } });
     expect(requests).toHaveLength(1);
     expect(requests[0]?.signal.aborted).toBe(true);
+  });
+});
+
+describe("isContentProgressDelta（审查 !136 P2-2）", () => {
+  it("内容类增量刷新保活上限起点，usage/finish 收尾元数据不刷新", () => {
+    expect(isContentProgressDelta({ type: "text_delta", delta: "x" })).toBe(true);
+    expect(isContentProgressDelta({ type: "reasoning_delta", delta: "x" })).toBe(true);
+    expect(isContentProgressDelta({ type: "tool_call_start", index: 0 })).toBe(true);
+    expect(isContentProgressDelta({ type: "tool_call_arguments_delta", index: 0, delta: "{}" })).toBe(true);
+    expect(isContentProgressDelta({ type: "tool_call_end", index: 0 })).toBe(true);
+    expect(isContentProgressDelta({ type: "refusal", reason: "x" })).toBe(true);
+    expect(isContentProgressDelta({ type: "usage", inputTokens: 1 })).toBe(false);
+    expect(isContentProgressDelta({ type: "finish", reason: "stop" })).toBe(false);
   });
 });

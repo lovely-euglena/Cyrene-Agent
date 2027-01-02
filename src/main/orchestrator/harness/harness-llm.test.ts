@@ -129,6 +129,37 @@ describe("callLLM retries", () => {
     }
   });
 
+  it("持续 usage/finish 元数据增量不刷新保活上限，仍按 idle×8 超时（审查 !136 P2-2）", async () => {
+    vi.useFakeTimers();
+    try {
+      fakeStreamChat.mockImplementationOnce((input) => new Promise((_resolve, reject) => {
+        const onAbort = () => reject(new DOMException("aborted", "AbortError"));
+        input.signal.addEventListener("abort", onAbort, { once: true });
+        const activity = setInterval(() => input.onStreamActivity?.(), 40);
+        const metadata = setInterval(() => {
+          input.onDelta?.({ type: "usage", inputTokens: 1, outputTokens: 0 });
+          input.onDelta?.({ type: "finish", reason: "stop" });
+        }, 60);
+        input.signal.addEventListener("abort", () => {
+          clearInterval(activity);
+          clearInterval(metadata);
+        }, { once: true });
+      }));
+      const outcome = callLLM(vendorConfig, promptLayers, messages, [], {
+        ...harnessConfig, modelRequestIdleTimeoutMs: 100, modelRequestMaxRetries: 0,
+      }).then((response) => ({ response }), (error) => ({ error }));
+
+      await vi.advanceTimersByTimeAsync(950);
+      let settled = false;
+      void outcome.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+      expect(await outcome).toMatchObject({ error: { code: "E_MODEL_REQUEST_TIMEOUT" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("retries a MiniMax-style 529 even when its vendor code is classified as unknown", async () => {
     const minimax529 = new AgentRuntimeError("E_MODEL_REQUEST_FAILED", "HTTP 529 server_error", {
       modelFailure: { provider: "minimax", model: "MiniMax-M3", category: "UNKNOWN", status: 529, vendorCode: "server_error" },

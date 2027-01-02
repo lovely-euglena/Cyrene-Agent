@@ -24,6 +24,7 @@ import { isExplicitStreamUnsupported } from "../vendors/stream-support";
 import { AgentRuntimeError } from "../agent-runtime-error";
 import { classifyModelFailure } from "../vendors/model-error-classifier";
 import { runModelRequestWithRetry } from "../vendors/model-retry-runner";
+import { isContentProgressDelta } from "../vendors/sdk-stream/types";
 import { readRetryAfterMs } from "../vendors/model-retry-policy";
 import { callLLMViaLlmHost, shouldRouteViaLlmHost } from "../vendors/llm-host-facade";
 
@@ -176,8 +177,8 @@ export async function callLLM(
         onStreamActivity: attempt.onStreamActivity,
         onDelta: (delta) => {
           receivedStreamDelta = true;
-          // 归一化协议增量（含工具调用片段）刷新保活上限起点。
-          attempt.onProtocolDelta();
+          // 内容类协议增量（含工具调用片段）刷新保活上限起点；usage/finish 不刷新。
+          if (isContentProgressDelta(delta)) attempt.onProtocolDelta();
           if (delta.type === "reasoning_delta" && delta.delta) {
             attempt.onVisibleDelta();
             onReasoningDelta?.(delta.delta);
