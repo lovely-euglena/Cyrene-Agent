@@ -8,8 +8,6 @@ import type { ConversationMode } from "../../../../shared/chat-types";
 import { isVectorMemoryEnabled, isWikiMemoryEnabled } from "../../../memory/memory-mode";
 import { canReadWikiMemory } from "../../../memory/wiki-memory-health";
 import { isKnowledgeBaseAvailable } from "../../../knowledge-base/knowledge-base-service";
-import { nativeSshHost } from "../../../ssh/native-ssh-host";
-import { nativeStorageHost } from "../../../cloud-storage/native-storage-host";
 import { getMusicFolders } from "../../../music/music-manager";
 
 const MEMORY_TOOL_IDS = new Set(["user_memory", "read_memory", "write_memory", "recall_history"]);
@@ -31,11 +29,12 @@ const SSH_RUNTIME_TOOL_IDS = new Set(["ssh_open", "ssh_exec", "ssh_close"]);
 const STORAGE_TOOL_IDS = new Set(["cloud_profiles", "cloud_profile_save", "cloud_read", "cloud_download", "cloud_upload", "cloud_manage"]);
 const MUSIC_TOOL_IDS = new Set(["music_library", "music_now_playing", "music_play", "music_manage"]);
 
-/** 托管工具"已配置"内存态（!184 P0）：SSH/云存储的 profiles 落在 .NET 侧 DPAPI，
+/** 托管工具"已配置"内存态（!184 P0/P1）：SSH/云存储的 profiles 落在 .NET 侧 DPAPI，
  * 进程内零 IO 判定拿不到列表——由共享状态机 hosted-tool-config 在以下路径同步：
  * 工具保存/删除成功、云存储设置页 IPC 保存/删除/列表、启动装配按档案文件校准与
- * settings 持久值恢复。判定用"配置态 || 运行态"：宿主运行态兜底同会话刚配置的场景；
- * 持久化/删除清位避免重启后不可见或删除后粘滞（PR-Reviewer-Agent !184）。 */
+ * settings 持久值恢复。可用性只认配置态（不再用宿主运行态兜底：删除最后档案后
+ * 宿主进程仍在运行会让工具持续暴露，违背 #162「未配置时目录/schema 无相关条目」；
+ * 配置失败时内存态仍由状态机同步，重启由档案文件校准补位）。 */
 const hostedToolConfigured: { ssh: boolean; storage: boolean } = { ssh: false, storage: false };
 export function setHostedToolConfigured(patch: { ssh?: boolean; storage?: boolean }): void {
   if (patch.ssh !== undefined) hostedToolConfigured.ssh = patch.ssh;
@@ -65,10 +64,10 @@ function isToolAvailable(tool: ToolDefinition): boolean {
   if (MEMORY_TOOL_IDS.has(tool.id) && !isVectorMemoryEnabled()) return false;
   if (WIKI_TOOL_IDS.has(tool.id) && !(isWikiMemoryEnabled() && canReadWikiMemory())) return false;
   if (KNOWLEDGE_TOOL_IDS.has(tool.id) && !isKnowledgeBaseAvailable()) return false;
-  // 配置入口始终可见，不被宿主运行态/配置态过滤（否则无 UI 的 SSH 会自锁）。
+  // 配置入口始终可见，不被配置态过滤（否则无 UI 的 SSH 会自锁）。
   if (SSH_CONFIG_TOOL_IDS.has(tool.id)) return true;
-  if (SSH_RUNTIME_TOOL_IDS.has(tool.id) && !((availabilityOverride?.ssh ?? false) || hostedToolConfigured.ssh || nativeSshHost.isRunning())) return false;
-  if (STORAGE_TOOL_IDS.has(tool.id) && !((availabilityOverride?.storage ?? false) || hostedToolConfigured.storage || nativeStorageHost.isRunning())) return false;
+  if (SSH_RUNTIME_TOOL_IDS.has(tool.id) && !((availabilityOverride?.ssh ?? false) || hostedToolConfigured.ssh)) return false;
+  if (STORAGE_TOOL_IDS.has(tool.id) && !((availabilityOverride?.storage ?? false) || hostedToolConfigured.storage)) return false;
   if (MUSIC_TOOL_IDS.has(tool.id) && !(availabilityOverride?.music ?? getMusicFolders().length > 0)) return false;
   return true;
 }
