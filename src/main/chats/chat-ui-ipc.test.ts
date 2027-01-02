@@ -155,6 +155,33 @@ describe("chat reasoning IPC", () => {
     });
   });
 
+  it("欢迎页按暂存 model 解析档位（默认档案无 modelProfileId 时可用；清单外/失效档案回退默认）", async () => {
+    await register();
+    const handler = mocks.handlers.get(IPC.CHAT_GET_REASONING_STATE);
+    if (!handler) throw new Error("reasoning state handler was not registered");
+
+    // 档案内非默认模型：按所选模型解析，而不是档案默认模型
+    expect(handler({}, { modelProfileId: "openai-profile", model: "gpt-5.6-mini" })).toMatchObject({
+      model: "gpt-5.6-mini",
+      modelProfileId: "openai-profile",
+    });
+    // 欢迎页停留在默认档案时 ChatPage 不传 modelProfileId：仍接受默认档案清单内的暂存模型
+    expect(handler({}, { model: "gpt-5.6-mini" })).toMatchObject({
+      model: "gpt-5.6-mini",
+      modelProfileId: "openai-profile",
+    });
+    // 清单外模型回退档案默认
+    expect(handler({}, { modelProfileId: "openai-profile", model: "not-in-list" })).toMatchObject({
+      model: "gpt-5.6",
+      modelProfileId: "openai-profile",
+    });
+    // 显式档案 id 已失效：不接受其 model，回退默认档案默认模型
+    expect(handler({}, { modelProfileId: "deleted-profile", model: "gpt-5.6-mini" })).toMatchObject({
+      model: "gpt-5.6",
+      modelProfileId: "openai-profile",
+    });
+  });
+
   it("writes reasoning to the default profile when no session exists (GET/SET 对称)", async () => {
     await register();
     const handler = mocks.handlers.get(IPC.CHAT_SET_REASONING);

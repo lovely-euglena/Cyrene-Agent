@@ -60,7 +60,12 @@ describe("ChatPage 对话级模型切换接线", () => {
     expect(profileSelectionSource).toContain("setPendingModelProfileByMode");
     expect(profileSelectionSource).toContain("delete next[mode]");
     expect(chatPageSource).toContain("setPendingSessionModelByMode((current) => ({ ...current, [mode]: model }))");
-    expect(chatPageSource).toContain("store.setSessionModel(session.id, pendingSessionModel)");
+    expect(chatPageSource).toContain("applyPendingSessionModel(");
+    expect(chatPageSource).toContain("store.setSessionModel(sessionId, model)");
+    // ensureSession 不再忽略失败结果：失败提示用户并清掉暂存（回退档案默认）
+    expect(chatPageSource).toMatch(
+      /applyPendingSessionModel\([\s\S]{0,500}?if \(!result\.ok\) \{[\s\S]{0,300}?feedback\.notice\(\{\s*tone: "error"[\s\S]{0,200}?pendingModelApplyFailed/,
+    );
   });
 });
 

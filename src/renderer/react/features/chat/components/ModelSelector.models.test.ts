@@ -2,7 +2,7 @@
 
 // 阶段③ 验收测试：对话页模型子下拉。
 // 覆盖：多模型档案才显示（单模型外观零变化）、当前项 = effectiveSessionModel
-//（raw 失效值不显示，#18）、legacy 会话跟随档案默认、欢迎页不显示、切换回调。
+//（raw 失效值不显示，#18）、legacy 会话跟随档案默认、欢迎页无暂存模型不显示 / 有暂存模型显示、切换回调。
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";

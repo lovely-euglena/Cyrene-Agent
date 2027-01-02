@@ -35,7 +35,7 @@ export function ModelSelector({
   /** 是否已有会话；欢迎页将默认档案视为显式选择，允许显示暂存模型。 */
   hasSession?: boolean;
   activeProfileId?: string;
-  /** 会话 raw model（仅用于解析 effective；legacy 会话为 undefined = 跟随档案默认）。 */
+  /** 会话或欢迎页暂存的模型值（仅用于解析 effective；legacy 会话为 undefined = 跟随档案默认）。 */
   sessionModel?: string;
   onSelect: (id: string) => void;
   /** 模型选择回调；未传时不显示子下拉。 */

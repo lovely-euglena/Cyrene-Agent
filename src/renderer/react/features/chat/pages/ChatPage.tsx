@@ -86,6 +86,7 @@ import {
   type PendingQueueFlow,
   type PendingQueueFlowHost,
 } from "./pending-queue-flow";
+import { applyPendingSessionModel } from "./pending-session-model";
 import "../../../components/ui/SidebarToggle.css";
 import { InspectorToggle } from "../../../components/ui/InspectorToggle";
 import { OpenWorkspaceMenu } from "../components/OpenWorkspaceMenu";
@@ -1198,12 +1199,26 @@ export function ChatPage({ onOpenSettings, scheduledTasksNavigation = 0 }: { onO
     }
     const pendingSessionModel = pendingSessionModelByMode[targetMode];
     if (pendingSessionModel) {
-      await store.setSessionModel(session.id, pendingSessionModel);
+      const result = await applyPendingSessionModel(
+        (sessionId, model) => store.setSessionModel(sessionId, model),
+        session.id,
+        pendingSessionModel,
+      );
+      // 会话已创建：无论成功失败都清空暂存，避免旧选择意外带到下一个会话；
+      // 失败时新会话回退档案默认模型，并给出可见提示（不再静默丢弃）。
       setPendingSessionModelByMode((current) => {
         const next = { ...current };
         delete next[targetMode];
         return next;
       });
+      if (!result.ok) {
+        feedback.notice({
+          tone: "error",
+          message: t("chatPage.pendingModelApplyFailed", {
+            error: result.error ?? t("chatPage.unknownError"),
+          }),
+        });
+      }
     }
     await refreshSessions(targetMode, false);
     await selectSession(session.id, targetMode);
