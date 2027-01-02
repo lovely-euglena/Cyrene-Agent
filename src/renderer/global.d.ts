@@ -223,16 +223,7 @@ declare global {
     };
     system?: SystemApi;
     news?: import("../shared/news-types").NewsApi;
-    shellJobEvents?: {
-      onTerminal: (callback: (event: {
-        jobId: string;
-        status: "exited" | "timed_out" | "stopped" | "failed";
-        exitCode: number | null;
-        reason: string | null;
-        command: string;
-        logFile: string;
-      }) => void) => () => void;
-    };
+    shellJobEvents?: import("../shared/shell-job-terminal").ShellJobEventsApi;
     review?: ReviewApi;
     workspaceFiles?: WorkspaceFilesApi;
     openInApp?: OpenInAppApi;

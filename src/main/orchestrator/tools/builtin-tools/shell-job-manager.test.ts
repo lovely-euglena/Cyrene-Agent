@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startShellJob, subscribeShellJobTerminal, clearShellJobTerminalSubscribers } from "./shell-job-manager";
+import type { ShellJobTerminalEvent } from "../../../../shared/shell-job-terminal";
 
 /** #182 终态事件订阅：settleJob 唯一入口发出、先到先得每任务至多一发、
  * 订阅方异常不影响其余订阅。 */
@@ -20,8 +21,8 @@ describe("subscribeShellJobTerminal", () => {
     }
   });
 
-  it("settleJob 每任务至多发一次终态事件，快照字段完整", async () => {
-    const events: Array<{ jobId: string; status: string; exitCode: number | null; command: string; logFile: string }> = [];
+  it("settleJob 每任务至多发一次终态事件，载荷不含 logFile/totalBytes", async () => {
+    const events: ShellJobTerminalEvent[] = [];
     const unsubscribe = subscribeShellJobTerminal((evt) => events.push(evt));
     const { jobId } = startShellJob({
       spec: { command: process.execPath, args: ["-e", "process.exit(3)"], cwd: process.cwd(), env: {}, windowsVerbatimArguments: false, ranViaSandbox: false },
@@ -29,13 +30,17 @@ describe("subscribeShellJobTerminal", () => {
       shell: "bash",
       logDir: makeLogDir(),
       totalMs: 10_000,
+      sessionId: "conv-1",
     });
     await vi.waitFor(() => expect(events.length).toBe(1), { timeout: 5_000 });
     expect(events[0].jobId).toBe(jobId);
     expect(events[0].status).toBe("exited");
     expect(events[0].exitCode).toBe(3);
     expect(events[0].command).toBe("node -e exit3");
-    expect(events[0].logFile).toContain(jobId);
+    expect(events[0].reason).toBeNull();
+    expect(events[0].sessionId).toBe("conv-1");
+    expect("logFile" in events[0]).toBe(false);
+    expect("totalBytes" in events[0]).toBe(false);
     await new Promise((r) => setTimeout(r, 50));
     expect(events.length).toBe(1); // 先到先得，不重复发
     unsubscribe();

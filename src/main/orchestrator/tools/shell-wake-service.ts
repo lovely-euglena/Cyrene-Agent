@@ -12,12 +12,13 @@
  * 作为第二刀挂 #182 后续。
  *
  * 护栏（对齐上游五条的 fork 对应）：订阅方异常不影响派发；应用退出
- * （will-quit）先停派发；事件去重由 settleJob 先到先得保证（每任务至多
- * 一发）；不提权（事件本身不携带任何权限）；不制造用户发言（renderer
- * 只做轻提示）。
+ * （before-quit 受控退出的 quiesce 阶段）先停派发；事件去重由 settleJob
+ * 先到先得保证（每任务至多一发）；不提权（事件本身不携带任何权限）；
+ * 不制造用户发言（renderer 只做轻提示）。
  */
 import { IPC } from "../../../shared/ipc-channels";
-import { subscribeShellJobTerminal, clearShellJobTerminalSubscribers, type ShellJobTerminalEvent } from "./builtin-tools/shell-job-manager";
+import type { ShellJobTerminalEvent } from "../../../shared/shell-job-terminal";
+import { subscribeShellJobTerminal } from "./builtin-tools/shell-job-manager";
 import { reactChatWindow } from "../../windows/window-state";
 import { logger, LogTag } from "../../logger";
 
@@ -43,7 +44,7 @@ export function initShellWakeService(): ShellWakeService {
         exitCode: evt.exitCode,
         reason: evt.reason,
         command: summarizeCommand(evt.command),
-        logFile: evt.logFile,
+        sessionId: evt.sessionId,
       });
     } catch (err) {
       logger.warn(LogTag.BuiltinTools, "[shell-wake] 通知派发失败:", err);
@@ -52,8 +53,7 @@ export function initShellWakeService(): ShellWakeService {
   logger.info(LogTag.BuiltinTools, "[shell-wake] 终态通知服务已挂载");
   return {
     dispose() {
-      // 先停派发再清理：与上游"退出时先停通知派发，再清理 Shell"同序
-      clearShellJobTerminalSubscribers();
+      // 只退订本服务自己的订阅：全局 clear 仅留给测试隔离，避免误清第二刀消费者。
       unsubscribe();
     },
   };

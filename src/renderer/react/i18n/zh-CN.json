@@ -88,7 +88,8 @@
       "stopped": "已被终止",
       "timedOut": "已超时",
       "failed": "已失败",
-      "notice": "后台任务 {{command}} {{status}}（{{jobId}}）——需要结果的话，直接让我查看即可"
+      "notice": "后台任务 {{command}} {{status}}（{{jobId}}）——需要结果的话，直接让我查看即可",
+      "otherSessionNotice": "其他会话的后台任务 {{command}} {{status}}（{{jobId}}）——切换回对应会话后让我查看结果即可"
     },
     "scrollToBottom": "滚动到底部",
     "screenshotAttachmentName": "截图_{{ts}}.png",

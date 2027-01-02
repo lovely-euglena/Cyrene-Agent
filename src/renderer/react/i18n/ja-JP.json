@@ -104,7 +104,8 @@
       "stopped": "停止されました",
       "timedOut": "タイムアウト",
       "failed": "失敗",
-      "notice": "バックグラウンドタスク {{command}} {{status}}（{{jobId}}）——結果が必要なら私に確認してください"
+      "notice": "バックグラウンドタスク {{command}} {{status}}（{{jobId}}）——結果が必要なら私に確認してください",
+      "otherSessionNotice": "別の会話のバックグラウンドタスク {{command}} {{status}}（{{jobId}}）——該当する会話に戻って結果を確認してください"
     },
     "scrollToBottom": "一番下までスクロール",
     "screenshotAttachmentName": "スクリーンショット_{{ts}}.png",

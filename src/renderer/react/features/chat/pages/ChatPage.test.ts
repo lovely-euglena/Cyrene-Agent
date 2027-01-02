@@ -92,3 +92,31 @@ describe("ChatPage 首条消息暂存工作区绑定", () => {
     );
   });
 });
+
+describe("ChatPage 后台任务终态通知（#182 第一刀）", () => {
+  it("运行中只保留最近一条待发通知，空闲后补发而非丢弃", () => {
+    expect(chatPageSource).toContain("pendingShellJobNoticeRef");
+    expect(chatPageSource).toMatch(/if \(interactionBusyRef\.current\) \{\s*pendingShellJobNoticeRef\.current = event;\s*return;/);
+    expect(chatPageSource).toMatch(/if \(!interactionBusy && pendingShellJobNoticeRef\.current\)/);
+    expect(chatPageSource).toContain("showShellJobTerminalNotice(pending)");
+  });
+
+  it("interactionBusyRef 在 useEffect 中提交后更新，订阅 effect 依赖补全", () => {
+    expect(chatPageSource).not.toMatch(/interactionBusyRef\.current = interactionBusy;\s*\n\s*useEffect/);
+    expect(chatPageSource).toMatch(/useEffect\(\(\) => \{[\s\S]{0,200}?interactionBusyRef\.current = interactionBusy;/);
+    expect(chatPageSource).toMatch(/\}, \[interactionBusy, showShellJobTerminalNotice\]\);/);
+    expect(chatPageSource).toMatch(/\}, \[showShellJobTerminalNotice\]\);/);
+    expect(chatPageSource).toMatch(/useCallback\(\(event: ShellJobTerminalEvent\) => \{[\s\S]*?\}, \[feedback, t\]\);/);
+  });
+
+  it("stopped 使用 warning 语气，仅失败/超时/非 0 退出用 error", () => {
+    expect(chatPageSource).toMatch(/event\.status === "stopped"\s*\?\s*"warning"\s*:\s*"error"/);
+    expect(chatPageSource).not.toMatch(/tone: event\.status === "exited" && event\.exitCode === 0 \? "info" : "error"/);
+  });
+
+  it("按 sessionId 识别其他会话任务并切换独立文案，避免误导归属", () => {
+    expect(chatPageSource).toContain("activeSessionIdForNoticeRef");
+    expect(chatPageSource).toMatch(/event\.sessionId && event\.sessionId !== activeSessionIdForNoticeRef\.current/);
+    expect(chatPageSource).toContain("chatPage.shellJobTerminal.otherSessionNotice");
+  });
+});

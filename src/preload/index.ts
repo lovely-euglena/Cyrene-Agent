@@ -27,6 +27,7 @@ import type { SidebarOrganizationDraft, SidebarOrganizationResult, SidebarOrgani
 import type { ToastItem, ToastPushPayload } from "../shared/toast-types";
 import type { BrowserElementSelection, BrowserPanelBounds, BrowserPanelResult, BrowserPanelState } from "../shared/browser-panel-types";
 import type { LearnExamAnswerValue, LearnExamChangedEvent, LearnExamCreatedEvent, LearnExamView } from "../shared/learn-exam";
+import type { ShellJobEventsApi, ShellJobTerminalEvent } from "../shared/shell-job-terminal";
 import type {
   SyncConfigPublic,
   SyncOpResult,
@@ -256,9 +257,9 @@ const schedulerEventsApi = {
 
 contextBridge.exposeInMainWorld("schedulerEvents", schedulerEventsApi);
 
-const shellJobEventsApi = {
-  onTerminal: (callback: (event: unknown) => void) => {
-    const listener = (_e: unknown, event: unknown) => {
+const shellJobEventsApi: ShellJobEventsApi = {
+  onTerminal: (callback) => {
+    const listener = (_e: unknown, event: ShellJobTerminalEvent) => {
       try {
         callback(event);
       } catch (err) {
@@ -271,7 +272,6 @@ const shellJobEventsApi = {
 };
 
 contextBridge.exposeInMainWorld("shellJobEvents", shellJobEventsApi);
-
 
 // 用户选择卡片（歧义消解器）：渲染端回传用户选择给主进程
 // 卡片展示走 AGUI_EVENT 的 CUSTOM 事件（与天气卡片同通道），resolve 走独立 IPC

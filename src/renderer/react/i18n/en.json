@@ -88,7 +88,8 @@
       "stopped": "terminated",
       "timedOut": "timed out",
       "failed": "failed",
-      "notice": "Background task {{command}} {{status}} ({{jobId}}) — ask me to check the result if needed"
+      "notice": "Background task {{command}} {{status}} ({{jobId}}) — ask me to check the result if needed",
+      "otherSessionNotice": "Background task {{command}} {{status}} ({{jobId}}) from another conversation — switch back and ask me to check the result"
     },
     "scrollToBottom": "Scroll to bottom",
     "screenshotAttachmentName": "screenshot_{{ts}}.png",
