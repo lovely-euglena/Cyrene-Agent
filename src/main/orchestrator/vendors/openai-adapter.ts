@@ -16,38 +16,67 @@ import { buildStableCacheFingerprint } from "../prompt-layers";
 
 /** 把统一消息翻译成 OpenAI wire messages。 */
 function toWireMessages(messages: ChatMessage[]): unknown[] {
-  return messages.flatMap(m => {
-    if (m.role === "system") return [{ role: "system", content: m.content ?? "" }];
-    if (m.role === "user") return [{ role: "user", content: m.content ?? "" }];
+  const out: unknown[] = [];
+  let pendingImages: Array<{ name?: string; images: Array<{ type: "image_url"; image_url: { url: string } }> }> = [];
+  const flushImages = () => {
+    if (pendingImages.length === 0) return;
+    const names = pendingImages.map((entry) => entry.name).filter((name): name is string => Boolean(name));
+    const images = pendingImages.flatMap((entry) => entry.images);
+    out.push({
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: names.length > 0
+            ? `[以下图片来自工具 ${names.join(", ")} 的执行结果，请结合上一条工具结果理解]`
+            : "[以下图片来自工具执行结果，请结合上一条工具结果理解]",
+        },
+        ...images,
+      ],
+    });
+    pendingImages = [];
+  };
+  for (const m of messages) {
+    if (m.role === "system") {
+      flushImages();
+      out.push({ role: "system", content: m.content ?? "" });
+      continue;
+    }
+    if (m.role === "user") {
+      flushImages();
+      out.push({ role: "user", content: m.content ?? "" });
+      continue;
+    }
     if (m.role === "tool") {
       // IKLRQH：tool content 带 text+image_url 块数组（工具图片直发）时，
-      // text 留在 tool 消息（官方 tool content 仅支持 string），image 块剥成
-      // 紧随其后的 user 多模态消息——结果完整性按 tool_use_id 对齐，不受影响。
+      // text 留在 tool 消息（官方 tool content 仅支持 string）。同一轮所有
+      // tool 消息必须连续响应 assistant.tool_calls，因此先把图片暂存，整轮
+      // tool 消息输出完后再收拢到一条 user 多模态消息（放在最后一条 tool 之后）。
       const content = m.content;
       if (Array.isArray(content)) {
         const text = content.filter(b => b.type === "text").map(b => b.text).join("\n");
         const images = content.filter(b => b.type === "image_url");
-        const out: Array<Record<string, unknown>> = [{ role: "tool", _id: m.toolCallId, content: text }];
-        if (images.length > 0) {
-          out.push({
-            role: "user",
-            content: [
-              { type: "text", text: `[以下图片来自工具 ${m.name ?? ""} 的执行结果，请结合上一条工具结果理解]` },
-              ...images,
-            ],
-          });
-        }
-        return out;
+        const wire: Record<string, unknown> = {
+          role: "tool",
+          tool_call_id: m.toolCallId,
+          content: text,
+        };
+        if (m.name) wire.name = m.name;
+        out.push(wire);
+        if (images.length > 0) pendingImages.push({ name: m.name, images });
+        continue;
       }
       const wire: Record<string, unknown> = {
         role: "tool",
-        _id: m.toolCallId,
+        tool_call_id: m.toolCallId,
         content: content ?? "",
       };
       if (m.name) wire.name = m.name;
-      return [wire];
+      out.push(wire);
+      continue;
     }
-    // assistant：回传 content + （OpenAI 多轮要求 assistant 消息带 ）
+    flushImages();
+    // assistant：回传 content + tool_calls（OpenAI 多轮要求 assistant 消息带 tool_calls）
     const wire: Record<string, unknown> = { role: "assistant", content: m.content || null };
     if (m.toolCalls && m.toolCalls.length > 0) {
       wire.tool_calls = m.toolCalls.map(tc => ({
@@ -56,8 +85,10 @@ function toWireMessages(messages: ChatMessage[]): unknown[] {
         function: { name: tc.name, arguments: tc.arguments },
       }));
     }
-    return [wire];
-  });
+    out.push(wire);
+  }
+  flushImages();
+  return out;
 }
 
 function toWireTools(tools?: ChatRequest["tools"]): unknown[] | undefined {

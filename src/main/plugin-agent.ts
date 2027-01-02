@@ -13,6 +13,7 @@ import type { HarnessEvent } from "./orchestrator/harness/types";
 import { ExecutionLedgerStore } from "./orchestrator/execution-ledger";
 import { buildToolSystemPrompt } from "./orchestrator/system-prompt-builder";
 import type { ToolDefinition } from "./orchestrator/tools/registry/tool-registry";
+import { contextRefRegistry } from "./orchestrator/tools/registry/tool-context";
 
 const DEFAULT_MAX_ROUNDS = 50;
 const DEFAULT_MAX_WALL_MS = 15 * 60_000;
@@ -240,6 +241,15 @@ export function createPluginAgentRunner(deps: PluginAgentRunnerDeps): NonNullabl
         userQuery: goal,
         conversationId: `plugin:${deps.pluginId}`,
         runId,
+        contextRefs: contextRefRegistry,
+        imageRouteSettings: {
+          multimodal: built.options.settings.multimodal,
+          explicitTransport: built.options.settings.explicitTransport,
+          baseUrl: built.options.settings.baseUrl,
+          apiKey: built.options.settings.apiKey,
+          model: built.options.settings.model,
+          ...(built.options.settings.vision ? { vision: built.options.settings.vision } : {}),
+        },
         signal: signals.signal,
         mode: "work",
         permissionMode: "allow_all",

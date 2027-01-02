@@ -70,11 +70,20 @@ export function prepareToolRuntime(input: {
     })).allowed;
   };
 
+  const imageRouteSettings = {
+    multimodal: options.settings.multimodal,
+    explicitTransport: options.settings.explicitTransport,
+    baseUrl: options.settings.baseUrl,
+    apiKey: options.settings.apiKey,
+    model: options.settings.model,
+    ...(options.settings.vision ? { vision: options.settings.vision } : {}),
+  };
   const toolContext: ToolContext = {
     userQuery: extractLastUserQuery(options.messages),
     conversationId: options.conversationId ?? "default",
     runId,
     contextRefs: contextRefRegistry,
+    imageRouteSettings,
     signal,
     resolvedWorkspaceRoot: options.resolvedWorkspaceRoot,
     mode: options.conversationMode,
@@ -98,6 +107,7 @@ export function prepareToolRuntime(input: {
         systemPrompt,
         vendorConfig,
         tools,
+        imageRouteSettings,
         resolvedWorkspaceRoot: options.resolvedWorkspaceRoot,
         signal,
         checkPermission: permissionCheck,

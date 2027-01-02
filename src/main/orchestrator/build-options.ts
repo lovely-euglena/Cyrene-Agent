@@ -1066,6 +1066,8 @@ export async function buildAgentRunOptions(
         manualReasoning: settings.manualReasoning,
         contextWindowTokens: settings.contextWindowTokens ?? 256000,
         modelRequestMaxRetries: settings.modelRequestMaxRetries ?? 5,
+        multimodal: settings.multimodal,
+        ...(settings.vision ? { vision: settings.vision } : {}),
       },
       maxParallelToolCalls: typeof generalSettings.maxParallelToolCalls === "number"
         ? Math.max(1, Math.min(MAX_PARALLEL_TOOL_CALLS, Math.trunc(generalSettings.maxParallelToolCalls)))

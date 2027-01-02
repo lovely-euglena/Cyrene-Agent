@@ -338,11 +338,68 @@ describe("OpenAICompatAdapter", () => {
     // 第 3 条 tool 带 tool_call_id 与 name（OpenAI 多轮必须）
     expect(body.messages[2]).toEqual({
       role: "tool",
-      _id: "tc1",
+      tool_call_id: "tc1",
       content: "晴 25°C",
       name: "get_weather",
     });
     // 第 4 条 user 顺序在最后
     expect(body.messages[3]).toEqual({ role: "user", content: "那上海呢" });
+  });
+
+  test("同轮多个工具带图：全部 tool 消息连续输出，图片收拢到末尾单条 user 消息", () => {
+    const adapter = new OpenAICompatAdapter("test-openai", capability);
+    const imgA = { type: "image_url" as const, image_url: { url: "data:image/png;base64,QUFB" } };
+    const imgB = { type: "image_url" as const, image_url: { url: "https://example.test/b.png" } };
+    const messages = [
+      { role: "user" as const, content: "看这两张图" },
+      {
+        role: "assistant" as const,
+        content: undefined,
+        toolCalls: [
+          { id: "tcA", name: "read_image", arguments: '{"path":"a.png"}' },
+          { id: "tcB", name: "read_image_url", arguments: '{"url":"https://example.test/b.png"}' },
+        ],
+      },
+      {
+        role: "tool" as const,
+        toolCallId: "tcA",
+        name: "read_image",
+        content: [{ type: "text" as const, text: "{\"outcome\":\"success\"}" }, imgA],
+      },
+      {
+        role: "tool" as const,
+        toolCallId: "tcB",
+        name: "read_image_url",
+        content: [{ type: "text" as const, text: "{\"outcome\":\"success\"}" }, imgB],
+      },
+    ];
+    const req = adapter.buildRequest(
+      { model: "test-model", messages },
+      { provider: "Test", baseUrl: "https://e.test/v1", model: "test-model", apiKey: "k" },
+    );
+    const body = JSON.parse(req.body) as { messages: Array<Record<string, unknown>> };
+    expect(body.messages.map((m) => m.role)).toEqual(["user", "assistant", "tool", "tool", "user"]);
+    expect(body.messages[2]).toEqual({
+      role: "tool",
+      tool_call_id: "tcA",
+      name: "read_image",
+      content: "{\"outcome\":\"success\"}",
+    });
+    expect(body.messages[3]).toEqual({
+      role: "tool",
+      tool_call_id: "tcB",
+      name: "read_image_url",
+      content: "{\"outcome\":\"success\"}",
+    });
+    expect(body.messages[2]).not.toHaveProperty("_id");
+    expect(body.messages[3]).not.toHaveProperty("_id");
+    expect(body.messages[4]).toEqual({
+      role: "user",
+      content: [
+        { type: "text", text: "[以下图片来自工具 read_image, read_image_url 的执行结果，请结合上一条工具结果理解]" },
+        imgA,
+        imgB,
+      ],
+    });
   });
 });

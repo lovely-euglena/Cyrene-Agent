@@ -47,17 +47,21 @@ async function executeReadImageUrl(
 
   // 多模态直发（IKLRQH）：URL 直接作为 image_url 块挂 tool 结果，厂商拉图一次完成；
   // 纯文本主模型：URL 直传独立视觉模型转述（本机不下载）
-  const settingsMod = await import("../../../settings/model-settings");
-  const settings = settingsMod.resolveModelSettingsProfile(settingsMod.loadModelSettings());
   const router = await import("../../image-router");
+  let settings: import("../../image-router").ImageRouteSettings;
+  if (ctx?.imageRouteSettings) {
+    settings = ctx.imageRouteSettings;
+  } else {
+    const settingsMod = await import("../../../settings/model-settings");
+    settings = settingsMod.resolveModelSettingsProfile(settingsMod.loadModelSettings());
+  }
   const delivery = router.resolveToolImageDelivery(settings);
+  const independent = router.resolveIndependentVisionConfig(settings);
 
-  if (delivery.mode === "direct") {
-    if (!ctx?.contextRefs) {
-      return "[错误] 当前运行上下文不支持图片直发，请改用纯文本主模型或配置独立视觉模型。";
-    }
+  if (delivery.mode === "direct" && ctx?.contextRefs) {
     const ref = ctx.contextRefs.issue({
       conversationId: ctx.conversationId ?? "unknown",
+      ...(ctx.runId ? { runId: ctx.runId } : {}),
       domain: "tool-image",
       kind: "image",
       expiresAt: Date.now() + 15 * 60_000,
@@ -68,6 +72,9 @@ async function executeReadImageUrl(
       `[图片直发:${ref}]\n图片已随本条工具结果附带，请直接结合图片回答，不要为此再调用看图工具。` +
       (userQuery ? `\n用户问题：${userQuery}` : "");
   }
+  if (delivery.mode === "direct" && !ctx?.contextRefs && !independent) {
+    return "[错误] 当前运行上下文不支持图片直发，请改用纯文本主模型或配置独立视觉模型。";
+  }
 
   if (delivery.mode === "reject") {
     return "[错误·配置] " + delivery.reason;
@@ -77,7 +84,9 @@ async function executeReadImageUrl(
 
   // URL 直传：厂商服务器自行拉图，本机不下载
   const { captionImage } = await import("../../vision-captioner");
-  const result = await captionImage({ url }, userQuery, delivery.config);
+  const captionConfig = delivery.mode === "caption" ? delivery.config : independent;
+  if (!captionConfig) return "[错误·配置] 当前没有可用的视觉模型。";
+  const result = await captionImage({ url }, userQuery, captionConfig, ctx?.signal);
   // 只有成功描述才写缓存；错误描述（[错误 开头）不缓存，下次重试
   if (!result.startsWith("[错误")) {
     captionCache.set(cacheKey, result);
@@ -89,7 +98,7 @@ export const readImageUrlTool: ToolDefinition = {
   id: "read_image_url",
   name: "读取网络图片",
   description:
-    "把公网图片 URL 交给视觉模型分析，返回文字描述。图片由模型厂商服务器直接拉取，" +
+    "把公网图片 URL 交给主模型或视觉模型查看：多模态主模型直接随工具结果附带图片，纯文本主模型或配置独立视觉模型时转述成文字。图片由模型厂商服务器直接拉取，" +
     "本机不下载，适合快速看一眼网上的图。\n\n" +
     "何时用：\n" +
     "- 对话/网页里出现图片 URL，用户问'这图里是什么'\n" +
@@ -98,7 +107,7 @@ export const readImageUrlTool: ToolDefinition = {
     "- 本地图片文件 → read_image\n" +
     "- 用户想把图片保存到本地 → download_file\n" +
     "- 厂商拉不到的 URL（内网/失效/防盗链会报错，此时可用 download_file 下载后再 read_image）\n\n" +
-    "若未配置视觉模型会返回错误，届时如实告诉用户看不了。" +
+    "若当前配置无法看图会返回可操作错误，届时如实告诉用户。" +
     "参数：url (必填，完整 http(s) 图片地址)。",
   enabled: true,
   risk: "network",

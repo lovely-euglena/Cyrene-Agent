@@ -369,4 +369,42 @@ describe("TaskRuntime 编排接口（runOrchestrated 注入）", () => {
       { role: "user", content: "继续。" },
     ]);
   });
+
+  it("子代理工具上下文注入 contextRefs 与父 run 已解析的图片路由设置", async () => {
+    const store = createStore();
+    const imageRouteSettings = {
+      multimodal: true,
+      explicitTransport: "openai" as const,
+      baseUrl: "https://api.test/v1",
+      apiKey: "k",
+      model: "m",
+      vision: { baseUrl: "https://v.test/v1", apiKey: "vk", model: "vlm" },
+    };
+    const runHarness = vi.fn(async () => ({
+      finalAnswer: "完成。",
+      finalState: { todoItems: [], uncertainEffects: [] },
+      terminated: false,
+      rounds: 1,
+      terminal: { status: "success" as const, externalEffectsMayContinue: false },
+    }));
+    const execute = createTaskExecutor({
+      parent: { ...parent, imageRouteSettings },
+      store,
+      runHarness,
+    });
+
+    await execute({
+      description: "看图",
+      prompt: "看看这张图",
+      subagentType: "general",
+      companionId: "风堇",
+    });
+
+    expect(runHarness).toHaveBeenCalledWith(expect.objectContaining({
+      toolContext: expect.objectContaining({
+        contextRefs: expect.anything(),
+        imageRouteSettings,
+      }),
+    }));
+  });
 });

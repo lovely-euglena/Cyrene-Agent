@@ -21,9 +21,14 @@ export interface TodoItem {
 /**
  * 保留 Harness 协议消息所需的可序列化字段，但不把 Main 的 vendor 类型反向引入 shared。
  */
+export type TaskTranscriptContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
 export interface TaskTranscriptMessage {
   role: string;
-  content: string;
+  /** 子代理工具直发图片时 content 可为 text + image_url 块数组。 */
+  content: string | TaskTranscriptContentBlock[];
   toolCalls?: unknown[];
   toolCallId?: string;
   name?: string;

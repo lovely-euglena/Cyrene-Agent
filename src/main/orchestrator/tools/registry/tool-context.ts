@@ -3,6 +3,7 @@
 // 地基通用：当前只服务于 read_image（视觉），未来其他工具按需声明 needsContext 接入。
 
 import type { ChatMessage } from "../../vendors";
+import type { ImageRouteSettings } from "../../image-router";
 import { ContextRefRegistry } from "../../context-ref-registry";
 import type { ConversationMode } from "../../../../shared/chat-types";
 import type { ShellOutputUpdate } from "../../../../shared/shell-output";
@@ -21,6 +22,11 @@ export interface ToolContext {
   runId?: string;
   /** Tool Runtime-owned opaque reference registry. */
   contextRefs?: ContextRefRegistry;
+  /**
+   * 当前 run 已解析的会话/子任务模型设置（图片路由用）。
+   * 工具与降级链必须优先使用它，不能自行回退读取全局默认档案。
+   */
+  imageRouteSettings?: ImageRouteSettings;
   /** 父运行取消信号。工具应在长操作中检查 signal.aborted 并抛出 AbortError。
    *  子代理通过统一工具执行边界传入；直接调用的工具（主 Agent Loop）当前不传。 */
   signal?: AbortSignal;

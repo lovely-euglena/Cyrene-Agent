@@ -45,18 +45,69 @@ export type ToolImageDelivery =
   | { mode: "caption"; config: VisionConfig }
   | { mode: "reject"; reason: string };
 
-/** responses transport 的 tool 消息无法直带图片块（tool output 为纯文本字段），直发降级为转述。 */
-const DIRECT_UNSUPPORTED_TRANSPORTS = new Set(["responses"]);
+/** 独立视觉模型配置（仅完整三段配置时可用）。 */
+export function resolveIndependentVisionConfig(settings: ImageRouteSettings): VisionConfig | null {
+  const v = settings.vision;
+  if (!v?.baseUrl || !v.apiKey || !v.model) return null;
+  return { baseUrl: v.baseUrl, apiKey: v.apiKey, model: v.model };
+}
 
-export function resolveToolImageDelivery(settings: ImageRouteSettings): ToolImageDelivery {
-  if (settings.multimodal !== false && !DIRECT_UNSUPPORTED_TRANSPORTS.has(settings.explicitTransport ?? "")) {
-    return { mode: "direct" };
+/** 能随 tool 结果直发的图片 MIME（Anthropic 官方白名单；OpenAI 兼容端点也普遍只接受这四类）。 */
+const DIRECT_IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+export function isDirectImageMimeSupported(mime: string): boolean {
+  return DIRECT_IMAGE_MIME_TYPES.has(mime.trim().toLowerCase());
+}
+
+/**
+ * 工具图片投递路由（含 transport / 格式能力门控）：
+ * - 纯文本主模型：有独立 VLM → caption，否则人话 reject
+ * - 多模态 + responses：tool output 只能是纯文本，有独立 VLM → caption，否则人话 reject
+ * - 多模态 + anthropic：优先独立 VLM（兼容端点不一定支持 tool_result 图片块），未配置时直发原生 Claude
+ * - 多模态 + openai/auto：直发（服务端 400 时由 harness 剥图转独立 VLM 重试）
+ * - 多模态 + bmp/svg：直发协议不保证支持，有独立 VLM → caption，否则人话 reject
+ */
+export function resolveToolImageDelivery(
+  settings: ImageRouteSettings,
+  options: { mime?: string } = {},
+): ToolImageDelivery {
+  const independent = resolveIndependentVisionConfig(settings);
+  if (settings.multimodal === false) {
+    if (independent) return { mode: "caption", config: independent };
+    return {
+      mode: "reject",
+      reason:
+        "当前主模型不是多模态，且未配置独立视觉模型。" +
+        "请在「设置 → API 设置 → 视觉模型」中配置，或切换到多模态主模型。",
+    };
   }
-  const route = resolveImageRoute("tool", settings);
-  if (route.mode === "caption") return { mode: "caption", config: route.config };
-  if (route.mode === "reject") return { mode: "reject", reason: route.reason };
-  // direct 不可达（上面 direct 分支已返回）；防御性兜底，保持判别联合窄化完备
-  return { mode: "reject", reason: "unknown-route" };
+
+  const transport = settings.explicitTransport ?? "auto";
+  if (transport === "responses") {
+    if (independent) return { mode: "caption", config: independent };
+    return {
+      mode: "reject",
+      reason:
+        "当前 transport（responses）的工具结果不支持携带图片，且未配置独立视觉模型。" +
+        "请在「设置 → API 设置 → 视觉模型」中配置，或改用支持多模态工具结果的 transport。",
+    };
+  }
+
+  if (transport === "anthropic" && independent) {
+    return { mode: "caption", config: independent };
+  }
+
+  if (options.mime && !isDirectImageMimeSupported(options.mime)) {
+    if (independent) return { mode: "caption", config: independent };
+    return {
+      mode: "reject",
+      reason:
+        `图片格式 ${options.mime} 不支持直接随工具结果发送，且未配置独立视觉模型。` +
+        "请转换为 png/jpeg/webp/gif，或在「设置 → API 设置 → 视觉模型」中配置独立视觉模型。",
+    };
+  }
+
+  return { mode: "direct" };
 }
 
 /**
@@ -74,9 +125,9 @@ export function resolveImageRoute(
   }
 
   // ── 分支二：纯文本主模型 + 已配独立视觉模型 → 转述 ──
-  const v = settings.vision;
-  if (v?.baseUrl && v.apiKey && v.model) {
-    return { mode: "caption", config: { baseUrl: v.baseUrl, apiKey: v.apiKey, model: v.model } };
+  const independent = resolveIndependentVisionConfig(settings);
+  if (independent) {
+    return { mode: "caption", config: independent };
   }
 
   // ── 分支三：拒绝，说人话 ──
@@ -118,9 +169,9 @@ export function resolveCaptionVisionConfig(settings: ImageRouteSettings): Captio
   }
 
   // 多模态 + Anthropic：视觉链路只拼 OpenAI 兼容格式，优先独立 VLM，没配则显式拒绝
-  const v = settings.vision;
-  if (v?.baseUrl && v.apiKey && v.model) {
-    return { ok: true, config: { baseUrl: v.baseUrl, apiKey: v.apiKey, model: v.model } };
+  const independent = resolveIndependentVisionConfig(settings);
+  if (independent) {
+    return { ok: true, config: independent };
   }
   return {
     ok: false,

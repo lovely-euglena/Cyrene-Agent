@@ -669,20 +669,24 @@ async function executeReadImage(
     return "[错误] 读取失败: " + msg;
   }
 
-  // 查图片投递路由（image-router 统一判定）
-  const settingsMod = await import("../../settings/model-settings");
-  const settings = settingsMod.resolveModelSettingsProfile(settingsMod.loadModelSettings());
+  // 查图片投递路由（image-router 统一判定；优先使用当前 run 已解析的会话模型设置）
   const router = await import("../image-router");
-  const delivery = router.resolveToolImageDelivery(settings);
+  let settings: import("../image-router").ImageRouteSettings;
+  if (ctx?.imageRouteSettings) {
+    settings = ctx.imageRouteSettings;
+  } else {
+    const settingsMod = await import("../../settings/model-settings");
+    settings = settingsMod.resolveModelSettingsProfile(settingsMod.loadModelSettings());
+  }
+  const delivery = router.resolveToolImageDelivery(settings, { mime });
+  const independent = router.resolveIndependentVisionConfig(settings);
 
   // 多模态直发（IKLRQH）：图片经 contextRef 侧信道挂到 tool 结果，不再二次调用视觉模型
-  if (delivery.mode === "direct") {
-    if (!ctx?.contextRefs) {
-      return "[错误] 已读取图片 " + filePath + "（" + humanBytes(stat.size) + "），但当前运行上下文不支持图片直发，请改用纯文本主模型或配置独立视觉模型。";
-    }
+  if (delivery.mode === "direct" && ctx?.contextRefs) {
     const dataUrl = `data:${mime};base64,${buf.toString("base64")}`;
     const ref = ctx.contextRefs.issue({
       conversationId: ctx.conversationId ?? "unknown",
+      ...(ctx.runId ? { runId: ctx.runId } : {}),
       domain: "tool-image",
       kind: "image",
       expiresAt: Date.now() + 15 * 60_000,
@@ -693,17 +697,27 @@ async function executeReadImage(
       `[图片直发:${ref}]\n图片已随本条工具结果附带，请直接结合图片回答，不要为此再调用看图工具。` +
       (ctx.userQuery ? `\n用户问题：${ctx.userQuery}` : "");
   }
-
+  if (delivery.mode === "direct" && !ctx?.contextRefs) {
+    if (!independent) {
+      return "[错误] 已读取图片 " + filePath + "（" + humanBytes(stat.size) + "），但当前运行上下文不支持图片直发，请改用纯文本主模型或配置独立视觉模型。";
+    }
+    // 运行上下文缺 side-channel 时回退独立视觉模型，避免直接硬失败。
+  }
   if (delivery.mode === "reject") {
     return "[错误·配置] " + delivery.reason;
   }
 
-  // 纯文本主模型：调独立视觉模型转述，用户问题从 ToolContext 来
+  // 纯文本主模型或回退转述：调独立视觉模型，用户问题从 ToolContext 来
   const userQuery = ctx?.userQuery ?? "";
+  const captionConfig = delivery.mode === "caption" ? delivery.config : independent;
+  if (!captionConfig) {
+    return "[错误·配置] 当前没有可用的视觉模型。";
+  }
   const result = await captionImage(
     { base64: buf.toString("base64"), mime },
     userQuery,
-    delivery.config,
+    captionConfig,
+    ctx?.signal,
   );
   return result;
 }
@@ -712,14 +726,14 @@ toolRegistry.register({
   id: "read_image",
   name: "读取图片",
   description:
-    "读取本地图片文件，交给视觉模型分析后返回文字描述。支持 png/jpg/jpeg/gif/webp/bmp/svg，最大 5MB。\n\n" +
+    "读取本地图片文件：多模态主模型直接随工具结果附带图片查看；纯文本主模型或配置独立视觉模型时由视觉模型转述成文字。支持 png/jpg/jpeg/gif/webp/bmp/svg，最大 5MB。\n\n" +
     "何时用：\n" +
     "- 用户提到截图、图片，想知道内容\n" +
     "- 用户说'看看这张图''图片里是什么'\n\n" +
     "不要用于：\n" +
     "- 读文本文件 → read_file\n" +
     "- 批量读图（逐张调用，不要一次性塞多张）\n\n" +
-    "若未配置视觉模型会返回错误，届时如实告诉用户看不了。" +
+    "若当前配置无法看图（纯文本主模型且未配置独立视觉模型，或格式/协议不支持直发）会返回可操作错误，届时如实告诉用户。" +
     "参数：path (必填，绝对路径)。",
   enabled: true,
   risk: "fs-read",

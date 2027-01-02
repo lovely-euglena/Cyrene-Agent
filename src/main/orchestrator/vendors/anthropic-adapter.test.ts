@@ -464,4 +464,43 @@ describe("AnthropicAdapter", () => {
     const body = JSON.parse(req.body) as { messages: Array<{ role: string; content: Array<{ type: string }> }> };
     expect(body.messages[0].content.map((b) => b.type)).toEqual(["image", "image"]);
   });
+
+  test("tool result 带图：tool_result.content 转为 text + image 块数组", () => {
+    const adapter = new AnthropicAdapter("test-anthropic", anthropicCap);
+    const req = adapter.buildRequest(
+      {
+        model: "m",
+        messages: [
+          { role: "user", content: "看看图" },
+          {
+            role: "assistant",
+            content: undefined,
+            toolCalls: [{ id: "tu1", name: "read_image", arguments: "{}" }],
+          },
+          {
+            role: "tool",
+            toolCallId: "tu1",
+            name: "read_image",
+            content: [
+              { type: "text", text: "{\"outcome\":\"success\"}" },
+              { type: "image_url", image_url: { url: "data:image/png;base64,QUJD" } },
+            ],
+          },
+        ],
+      },
+      { provider: "p", baseUrl: "https://e.test/v1", model: "m", apiKey: "k" },
+    );
+    const body = JSON.parse(req.body) as { messages: Array<{ role: string; content: Array<Record<string, unknown>> }> };
+    const toolResultMessage = body.messages.find((message) => message.role === "user"
+      && Array.isArray(message.content)
+      && message.content.some((block) => block.type === "tool_result"));
+    expect(toolResultMessage?.content).toEqual([{
+      type: "tool_result",
+      tool_use_id: "tu1",
+      content: [
+        { type: "text", text: "{\"outcome\":\"success\"}" },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "QUJD" } },
+      ],
+    }]);
+  });
 });

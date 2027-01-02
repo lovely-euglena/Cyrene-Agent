@@ -9,7 +9,8 @@ import type { TaskOrchestrationInput, TaskOrchestrationOutcome } from "./agent-o
 import { resolveHostStepTimeoutMs } from "./agent-orchestration/protocol";
 import type { ToolDefinition } from "./tools/registry/tool-registry";
 import type { VendorConfig, ChatMessage } from "./vendors/types";
-import type { ToolContext } from "./tools/registry/tool-context";
+import { contextRefRegistry, type ToolContext } from "./tools/registry/tool-context";
+import type { ImageRouteSettings } from "./image-router";
 import { taskCharacterLeasePool, type TaskCharacterLeasePool } from "../tasks/task-character-pool";
 import { loadPromptFile } from "../prompts/prompt-loader";
 import { loadGeneralSettings } from "../settings/settings-facade";
@@ -18,6 +19,7 @@ import type { TaskDelegationPresentation } from "../../shared/task-session";
 import type { RunCapabilities } from "./run-capabilities";
 import type { PromptLayers } from "./prompt-layers";
 import type { ToolOutputStore } from "./harness/tool-output/tool-output-store";
+import { sanitizeMessagesForPersistence } from "./harness/tool-image-content";
 
 const TASK_TRACE_CHECKPOINT_INTERVAL_MS = 500;
 const TASK_TRACE_LIMIT = 2_000;
@@ -71,6 +73,8 @@ export interface TaskRuntimeParentContext {
   mode: "work" | "code";
   systemPrompt: string;
   vendorConfig: VendorConfig;
+  /** 父 run 已解析的会话模型设置（图片路由用）。 */
+  imageRouteSettings?: ImageRouteSettings;
   tools: ToolDefinition[];
   capabilities?: RunCapabilities;
   resolvedWorkspaceRoot?: string;
@@ -157,20 +161,30 @@ function buildCharacterTaskPrompt(companionId: string): string {
   return [taskSystem, character].filter(Boolean).join("\n\n");
 }
 
-function resolveTaskModel(parentVendorConfig: VendorConfig): {
+function resolveTaskModel(
+  parentVendorConfig: VendorConfig,
+  parentImageRouteSettings?: ImageRouteSettings,
+): {
   vendorConfig: VendorConfig;
   contextWindowTokens?: number;
+  imageRouteSettings?: ImageRouteSettings;
 } {
   const settings = loadGeneralSettings();
   const profileId = settings.taskModelProfileId;
   const model = settings.taskModel;
-  if (!profileId || !model) return { vendorConfig: parentVendorConfig };
+  if (!profileId || !model) {
+    return { vendorConfig: parentVendorConfig, ...(parentImageRouteSettings ? { imageRouteSettings: parentImageRouteSettings } : {}) };
+  }
 
   const modelSettings = loadModelSettings();
   const profile = listSavedModelProfiles(modelSettings).find((candidate) => candidate.id === profileId);
-  if (!profile) return { vendorConfig: parentVendorConfig };
+  if (!profile) {
+    return { vendorConfig: parentVendorConfig, ...(parentImageRouteSettings ? { imageRouteSettings: parentImageRouteSettings } : {}) };
+  }
   const availableModels = profile.models?.length ? profile.models : [profile.model];
-  if (!availableModels.includes(model)) return { vendorConfig: parentVendorConfig };
+  if (!availableModels.includes(model)) {
+    return { vendorConfig: parentVendorConfig, ...(parentImageRouteSettings ? { imageRouteSettings: parentImageRouteSettings } : {}) };
+  }
 
   const expanded = resolveModelSettingsProfile(modelSettings, profileId);
   const modelOption = profile.modelOptions?.[model];
@@ -188,6 +202,14 @@ function resolveTaskModel(parentVendorConfig: VendorConfig): {
     contextWindowTokens: modelOption?.contextWindowTokens
       ?? profile.contextWindowTokens
       ?? modelSettings.contextWindowTokens,
+    imageRouteSettings: {
+      multimodal: modelOption?.multimodal ?? profile.multimodal ?? expanded.multimodal,
+      explicitTransport: expanded.explicitTransport,
+      baseUrl: expanded.baseUrl,
+      apiKey: expanded.apiKey,
+      model,
+      ...(expanded.vision ? { vision: expanded.vision } : {}),
+    },
   };
 }
 
@@ -247,6 +269,8 @@ export function createTaskExecutor(input: {
       userQuery: request.prompt,
       conversationId: input.parent.parentConversationId,
       runId: session.childRunId,
+      contextRefs: contextRefRegistry,
+      ...(input.parent.imageRouteSettings ? { imageRouteSettings: input.parent.imageRouteSettings } : {}),
       signal: input.parent.signal,
       resolvedWorkspaceRoot: input.parent.resolvedWorkspaceRoot,
       mode: input.parent.mode,
@@ -296,7 +320,8 @@ export function createTaskExecutor(input: {
     try {
       const combinedTaskPrompt = buildCharacterTaskPrompt(request.companionId);
       const promptLayers = buildChildPromptLayers(input.parent, combinedTaskPrompt, request.accessMode ?? "write");
-      const taskModel = resolveTaskModel(input.parent.vendorConfig);
+      const taskModel = resolveTaskModel(input.parent.vendorConfig, input.parent.imageRouteSettings);
+      if (taskModel.imageRouteSettings) toolContext.imageRouteSettings = taskModel.imageRouteSettings;
       const tools = resolveTaskTools(profile, input.parent.tools, request.accessMode ?? "write");
       const harnessConfig: Partial<HarnessConfig> = {
         totalTimeoutMs: profile.timeoutMs,
@@ -318,7 +343,7 @@ export function createTaskExecutor(input: {
       };
       const onHarnessCheckpoint: NonNullable<HarnessInput["onCheckpoint"]> = (checkpoint) => {
         input.store.checkpoint(session.id, {
-          messages: checkpoint.messages as TaskTranscriptMessage[],
+          messages: sanitizeMessagesForPersistence(checkpoint.messages) as unknown as TaskTranscriptMessage[],
           todoItems: checkpoint.state.todoItems,
         });
       };

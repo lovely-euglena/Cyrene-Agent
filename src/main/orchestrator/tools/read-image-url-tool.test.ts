@@ -10,6 +10,7 @@ vi.mock("../../settings/model-settings", () => ({
 
 vi.mock("../image-router", () => ({
   resolveToolImageDelivery: vi.fn(),
+  resolveIndependentVisionConfig: vi.fn(() => null),
 }));
 
 vi.mock("../vision-captioner", () => ({
@@ -18,17 +19,20 @@ vi.mock("../vision-captioner", () => ({
 
 import { readImageUrlTool } from "./builtin-tools/read-image-url-tool";
 import { captionImage } from "../vision-captioner";
-import { resolveToolImageDelivery } from "../image-router";
+import { resolveIndependentVisionConfig, resolveToolImageDelivery } from "../image-router";
+import { ContextRefRegistry } from "../context-ref-registry";
 import type { ToolContext } from "./registry/tool-context";
 
 const mockedCaption = vi.mocked(captionImage);
 const mockedResolveDelivery = vi.mocked(resolveToolImageDelivery);
+const mockedResolveIndependent = vi.mocked(resolveIndependentVisionConfig);
 
 const FAKE_CONFIG = { baseUrl: "https://api.example.com/v1", apiKey: "k", model: "gpt-4o" };
 const CTX: ToolContext = { userQuery: "这图里是什么" };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockedResolveIndependent.mockReturnValue(null);
 });
 
 describe("read_image_url 拒绝路径", () => {
@@ -49,14 +53,38 @@ describe("read_image_url 拒绝路径", () => {
     expect(mockedCaption).not.toHaveBeenCalled();
   });
 
-  it("多模态 Anthropic 主模型未配视觉模型时明确拒绝（原为必然 404）", async () => {
+  it("路由 reject 原样带人话原因返回", async () => {
     mockedResolveDelivery.mockReturnValue({
       mode: "reject",
-      reason: "主模型走 Anthropic 协议，工具读图需要 OpenAI 兼容的独立视觉模型。请在「设置 → API 设置 → 视觉模型」中配置。",
+      reason: "当前 transport（responses）的工具结果不支持携带图片，且未配置独立视觉模型。",
     });
     const result = await readImageUrlTool.execute({ url: "https://example.com/a.png" }, CTX);
-    expect(result).toContain("Anthropic");
+    expect(result).toContain("responses");
     expect(mockedCaption).not.toHaveBeenCalled();
+  });
+
+  it("多模态直发：经 contextRef 侧信道投图并携带 runId", async () => {
+    mockedResolveDelivery.mockReturnValue({ mode: "direct" });
+    const refs = new ContextRefRegistry({ createId: () => "ctx_fixed" });
+    const ctx: ToolContext = {
+      userQuery: "这图里是什么",
+      conversationId: "c1",
+      runId: "run-1",
+      contextRefs: refs,
+    };
+    const result = await readImageUrlTool.execute({ url: "https://example.com/cat.png" }, ctx);
+    expect(result).toContain("[图片直发:ctx_fixed]");
+    expect(refs.resolve("ctx_fixed", "c1", "image")).toEqual({ url: "https://example.com/cat.png" });
+    expect(mockedCaption).not.toHaveBeenCalled();
+  });
+
+  it("direct 但缺 contextRefs 时若配置独立 VLM 则回退 caption", async () => {
+    mockedResolveDelivery.mockReturnValue({ mode: "direct" });
+    mockedResolveIndependent.mockReturnValue(FAKE_CONFIG);
+    mockedCaption.mockResolvedValue("回退转述");
+    const result = await readImageUrlTool.execute({ url: "https://example.com/a.png" }, CTX);
+    expect(result).toBe("回退转述");
+    expect(mockedCaption).toHaveBeenCalledWith({ url: "https://example.com/a.png" }, "这图里是什么", FAKE_CONFIG, undefined);
   });
 });
 

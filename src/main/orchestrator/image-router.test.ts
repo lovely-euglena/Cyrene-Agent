@@ -3,7 +3,13 @@
 // 任何"返回注定失败配置"的状态都是回归。
 
 import { describe, it, expect } from "vitest";
-import { resolveImageRoute, resolveCaptionVisionConfig } from "./image-router";
+import {
+  isDirectImageMimeSupported,
+  resolveCaptionVisionConfig,
+  resolveImageRoute,
+  resolveIndependentVisionConfig,
+  resolveToolImageDelivery,
+} from "./image-router";
 import type { ModelSettings } from "../settings/model-settings";
 import { normalizeModelSettings } from "../settings/model-settings";
 
@@ -122,5 +128,74 @@ describe("resolveCaptionVisionConfig 图片转述", () => {
       expect(result.error).toContain("Anthropic");
       expect(result.error).toContain("视觉模型");
     }
+  });
+});
+
+describe("resolveToolImageDelivery 工具图片投递矩阵", () => {
+  it("多模态 + OpenAI 兼容（auto/openai）无论是否配置 VLM 都直发", () => {
+    expect(resolveToolImageDelivery(makeSettings({ multimodal: true }))).toEqual({ mode: "direct" });
+    expect(resolveToolImageDelivery(makeSettings({ multimodal: true, vision: VISION }))).toEqual({ mode: "direct" });
+    expect(resolveToolImageDelivery(makeSettings({ multimodal: true, explicitTransport: "auto" }))).toEqual({ mode: "direct" });
+  });
+
+  it("纯文本主模型：有独立 VLM → caption；无 VLM → 人话 reject", () => {
+    const withVision = resolveToolImageDelivery(makeSettings({ multimodal: false, vision: VISION }));
+    expect(withVision).toEqual({ mode: "caption", config: VISION });
+    const withoutVision = resolveToolImageDelivery(makeSettings({ multimodal: false }));
+    expect(withoutVision.mode).toBe("reject");
+    if (withoutVision.mode === "reject") {
+      expect(withoutVision.reason).toContain("视觉模型");
+      expect(withoutVision.reason).not.toBe("unknown-route");
+    }
+  });
+
+  it("多模态 + responses：已配 VLM → caption；未配 → 人话 reject", () => {
+    const withVision = resolveToolImageDelivery(makeSettings({
+      multimodal: true,
+      explicitTransport: "responses",
+      vision: VISION,
+    }));
+    expect(withVision).toEqual({ mode: "caption", config: VISION });
+    const withoutVision = resolveToolImageDelivery(makeSettings({
+      multimodal: true,
+      explicitTransport: "responses",
+      vision: { baseUrl: "", apiKey: "", model: "" },
+    }));
+    expect(withoutVision.mode).toBe("reject");
+    if (withoutVision.mode === "reject") {
+      expect(withoutVision.reason).toContain("视觉模型");
+      expect(withoutVision.reason).not.toBe("unknown-route");
+    }
+  });
+
+  it("多模态 + Anthropic：已配独立 VLM 优先 caption，未配时原生直发", () => {
+    expect(resolveToolImageDelivery(makeSettings({
+      multimodal: true,
+      explicitTransport: "anthropic",
+      vision: VISION,
+    }))).toEqual({ mode: "caption", config: VISION });
+    expect(resolveToolImageDelivery(makeSettings({
+      multimodal: true,
+      explicitTransport: "anthropic",
+    }))).toEqual({ mode: "direct" });
+  });
+
+  it("bmp/svg 直发格式门控：无 VLM → reject，有 VLM → caption，png 仍 direct", () => {
+    expect(isDirectImageMimeSupported("image/png")).toBe(true);
+    expect(isDirectImageMimeSupported("IMAGE/JPEG")).toBe(true);
+    expect(isDirectImageMimeSupported("image/svg+xml")).toBe(false);
+    expect(resolveToolImageDelivery(makeSettings({ multimodal: true }), { mime: "image/bmp" }).mode).toBe("reject");
+    expect(resolveToolImageDelivery(makeSettings({ multimodal: true, vision: VISION }), { mime: "image/svg+xml" }))
+      .toEqual({ mode: "caption", config: VISION });
+    expect(resolveToolImageDelivery(makeSettings({ multimodal: true }), { mime: "image/png" }))
+      .toEqual({ mode: "direct" });
+  });
+
+  it("resolveIndependentVisionConfig 只接受完整配置", () => {
+    expect(resolveIndependentVisionConfig({ baseUrl: "x", apiKey: "k", model: "m", vision: VISION })).toEqual(VISION);
+    expect(resolveIndependentVisionConfig({
+      baseUrl: "x", apiKey: "k", model: "m",
+      vision: { baseUrl: "https://v", apiKey: "", model: "m" },
+    })).toBeNull();
   });
 });

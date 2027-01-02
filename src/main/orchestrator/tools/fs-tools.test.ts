@@ -64,6 +64,8 @@ vi.mock("../vision-captioner", () => ({
 import "./fs-tools";
 import { toolRegistry } from "./registry/tool-registry";
 import { ToolExecutionError } from "./registry/tool-execution-error";
+import { ContextRefRegistry } from "../context-ref-registry";
+import { captionImage } from "../vision-captioner";
 
 // Vitest 5 默认 clearMocks 会在每个测试前清空 mock 调用记录；工具注册发生在
 // import "./fs-tools" 的模块顶层，这里在清空前快照一份供全部测试使用
@@ -83,6 +85,61 @@ afterEach(() => {
   fsFailures.stat = false;
   fs.rmSync(tmpDir, { recursive: true, force: true });
   vi.restoreAllMocks();
+});
+
+describe("read_image 投递路由", () => {
+  const imageSettings = {
+    multimodal: true,
+    explicitTransport: "openai" as const,
+    baseUrl: "https://api.test/v1",
+    apiKey: "k",
+    model: "m",
+  };
+
+  it("多模态 direct 经 contextRef 投图并携带 runId", async () => {
+    const readImage = registeredTools.get("read_image")!;
+    const file = path.join(tmpDir, "direct.png");
+    fs.writeFileSync(file, Buffer.from([1, 2, 3]));
+    const refs = new ContextRefRegistry({ createId: () => "ctx_fixed" });
+    const result = await readImage.execute({ path: file }, {
+      userQuery: "看看图",
+      conversationId: "c1",
+      runId: "run-1",
+      contextRefs: refs,
+      imageRouteSettings: imageSettings,
+    });
+    expect(result).toContain("[图片直发:ctx_fixed]");
+    expect(refs.resolve("ctx_fixed", "c1", "image")).toEqual({
+      dataUrl: `data:image/png;base64,${Buffer.from([1, 2, 3]).toString("base64")}`,
+    });
+  });
+
+  it("bmp 直发格式门控：无 VLM 拒绝；有 VLM 回退 caption", async () => {
+    const readImage = registeredTools.get("read_image")!;
+    const file = path.join(tmpDir, "legacy.bmp");
+    fs.writeFileSync(file, Buffer.from([1, 2, 3]));
+    const rejected = await readImage.execute({ path: file }, {
+      userQuery: "看看图",
+      conversationId: "c1",
+      imageRouteSettings: imageSettings,
+    });
+    expect(rejected).toContain("image/bmp");
+
+    const captionMock = vi.mocked(captionImage);
+    captionMock.mockResolvedValue("位图描述");
+    const captioned = await readImage.execute({ path: file }, {
+      userQuery: "看看图",
+      conversationId: "c1",
+      imageRouteSettings: { ...imageSettings, vision: { baseUrl: "https://v.test", apiKey: "vk", model: "vlm" } },
+    });
+    expect(captioned).toBe("位图描述");
+    expect(captionMock).toHaveBeenCalledWith(
+      { base64: Buffer.from([1, 2, 3]).toString("base64"), mime: "image/bmp" },
+      "看看图",
+      { baseUrl: "https://v.test", apiKey: "vk", model: "vlm" },
+      undefined,
+    );
+  });
 });
 
 describe("read_file structured output", () => {

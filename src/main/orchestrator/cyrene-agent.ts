@@ -91,6 +91,10 @@ export interface AgentLoopSettings {
   contextWindowTokens: number;
   /** 主模型请求的额外重试次数；旧调用回退到 5。 */
   modelRequestMaxRetries?: number;
+  /** 主模型是否多模态；图片路由用（会话已解析的模型设置传入工具/降级链）。 */
+  multimodal?: boolean;
+  /** 独立视觉模型配置；图片转述用。 */
+  vision?: { baseUrl: string; apiKey: string; model: string };
 }
 
 export type AgentExecutionMode = "work" | "chat";
@@ -490,6 +494,14 @@ export class CyreneAgent extends AbstractAgent {
               conversationId: options.conversationId ?? "default",
               runId,
               contextRefs: contextRefRegistry,
+              imageRouteSettings: {
+                multimodal: options.settings.multimodal,
+                explicitTransport: options.settings.explicitTransport,
+                baseUrl: options.settings.baseUrl,
+                apiKey: options.settings.apiKey,
+                model: options.settings.model,
+                ...(options.settings.vision ? { vision: options.settings.vision } : {}),
+              },
               signal: abortController.signal,
               resolvedWorkspaceRoot: options.resolvedWorkspaceRoot,
               mode: options.conversationMode,
